@@ -1,0 +1,25 @@
+name: Publish Split Test APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MobileStudio-play36-test-apk
+          run-id: 49115587370
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: apk-artifact
+      - name: Split and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd apk-artifact && unzip -o -q '*.zip' || true
+          APK=$(find "$PWD" -name '*.apk' | head -1)
+          mkdir -p parts && split -b 150M -d "$APK" parts/MobileStudio-play36-test.apk.part
+          ls -lh parts
+          gh release create v0.3.0-play36-parts parts/* --repo Maksud141/MobileStudio --target mobilestudio-play36 --title "MobileStudio Play36 test (split parts)" --notes "Download all parts, join with ZArchiver or similar, then install." || gh release upload v0.3.0-play36-parts parts/* --repo Maksud141/MobileStudio --clobber
