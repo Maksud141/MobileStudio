@@ -13,6 +13,7 @@ Stages (each screenshot + UI dump saved to OUT):
 import os, re, subprocess, sys, time, xml.etree.ElementTree as ET
 
 PKG = "com.mobilestudio.app"
+MAIN_ACTIVITY = "org.appdevforall.codeonthego.activities.SplashActivity"
 OUT = os.environ.get("OUT_DIR", "emulator-out")
 SETUP_TIMEOUT = int(os.environ.get("SETUP_TIMEOUT", "1800"))
 BUILD_TIMEOUT = int(os.environ.get("BUILD_TIMEOUT", "3600"))
@@ -77,6 +78,72 @@ def screen_texts(xml):
         (n.get("text", "") or n.get("content-desc", ""))
         for n in nodes(xml) if n.get("text") or n.get("content-desc"))
 
+def foreground_pkg():
+    """Package of the currently focused/resumed window, or ''."""
+    out = adb("shell", "dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp'",
+              timeout=60)
+    m = re.search(r"([a-zA-Z][\w.]+)/[\w.$]+", out)
+    if m:
+        return m.group(1)
+    out = adb("shell", "dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'",
+              timeout=60)
+    m = re.search(r"([a-zA-Z][\w.]+)/[\w.$]+", out)
+    return m.group(1) if m else ""
+
+def dismiss_anr(xml=None):
+    """If an ANR / 'isn't responding' dialog is up, tap Wait (else Close app).
+
+    Run 49121731028: Pixel Launcher ANR dialog sat over the home screen and
+    the app never came to foreground. Returns True if a dialog was handled.
+    """
+    if xml is None:
+        xml = dump()
+    txt = screen_texts(xml)
+    if "isn't responding" in txt or "is not responding" in txt or "Close app" in txt:
+        print("[anr] dialog detected: " + txt[:300], flush=True)
+        shot("anr-dialog")
+        if tap_text("Wait", wait=3):
+            return True
+        if tap_text("Close app", wait=3):
+            return True
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(2)
+        return True
+    return False
+
+def suppress_error_dialogs():
+    # Keep system ANR/crash dialogs from blocking UI automation.
+    adb("shell", "settings put global hide_error_dialogs 1")
+    adb("shell", "settings put secure anr_show_background 0")
+    adb("shell", "settings put global anr_show_background 0")
+
+def launch_app(attempts=6):
+    """Launch explicitly and verify our package reaches foreground."""
+    for i in range(1, attempts + 1):
+        dismiss_anr()
+        print(f"[launch] attempt {i}", flush=True)
+        out = adb("shell", "am", "start", "-n", f"{PKG}/{MAIN_ACTIVITY}")
+        print("[launch] " + out.strip()[:200], flush=True)
+        for _ in range(6):  # up to ~60s per attempt
+            time.sleep(10)
+            if dismiss_anr():
+                continue
+            fg = foreground_pkg()
+            print(f"[launch] foreground={fg!r}", flush=True)
+            if fg == PKG:
+                return True
+        # Not foreground: clear whatever is in the way and retry.
+        shot(f"launch-retry-{i}")
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        time.sleep(2)
+        dismiss_anr()
+        if i == attempts - 1:
+            # last resort: monkey launcher intent
+            adb("shell", "monkey", "-p", PKG, "-c",
+                "android.intent.category.LAUNCHER", "1")
+    return foreground_pkg() == PKG
+
+
 def grant_permissions():
     perms = ["android.permission.POST_NOTIFICATIONS",
              "android.permission.READ_EXTERNAL_STORAGE",
@@ -90,8 +157,22 @@ def grant_permissions():
 
 def onboarding(deadline):
     """Tap through welcome/privacy/permissions until home or deadline."""
+    last_shot = 0
     while time.time() < deadline:
         xml = dump()
+        if dismiss_anr(xml):
+            continue
+        fg = foreground_pkg()
+        # Settings/permission-controller are legitimate onboarding detours.
+        if fg not in (PKG, "", "com.android.settings",
+                      "com.google.android.permissioncontroller",
+                      "com.android.permissioncontroller",
+                      "com.android.packageinstaller"):
+            print("[onboarding] app not foreground, relaunching", flush=True)
+            launch_app(attempts=2)
+            continue
+        if time.time() - last_shot > 120:
+            shot("setup-progress"); last_shot = time.time()
         txt = screen_texts(xml)
         if find(xml, "Get started", "Create project", "Create Project"):
             # 'Create project' also on settings page; home check below
@@ -122,10 +203,13 @@ def find_built_apk():
 def main():
     print(adb("shell", "getprop", "ro.build.version.sdk"), flush=True)
     grant_permissions()
+    suppress_error_dialogs()
+    dismiss_anr()
     adb("logcat", "-c")
-    adb("shell", "monkey", "-p", PKG, "-c",
-        "android.intent.category.LAUNCHER", "1")
-    time.sleep(10)
+    if not launch_app():
+        shot("launch-failed")
+        print("[fail] app never reached foreground", flush=True)
+        return 7
     shot("launch")
 
     if not onboarding(time.time() + SETUP_TIMEOUT):
@@ -173,6 +257,8 @@ def main():
             shot("build-success")
             return 0
         xml = dump()
+        if dismiss_anr(xml):
+            continue
         txt = screen_texts(xml)
         if re.search(r"BUILD SUCCESSFUL|Build successful|successfully built", txt):
             print("[ok] success text: " + txt[:300], flush=True)
