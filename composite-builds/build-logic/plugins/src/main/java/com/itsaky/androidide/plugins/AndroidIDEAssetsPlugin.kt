@@ -240,6 +240,18 @@ class AndroidIDEAssetsPlugin : Plugin<Project> {
 		baseAssetsPath: String = "data/common",
 		crossinline onGetInputFile: (Project) -> Provider<RegularFile>,
 	) {
+		// Configure-on-demand (gradle.properties) leaves projects that are not
+		// otherwise on the task graph unevaluated, so their tasks do not exist
+		// yet when the copy task below looks them up by name. That bit the
+		// `play` variant first: bundleV8Play realized copyV8PlayToolingApiJar
+		// before :subprojects:tooling-api-impl (a compileOnly dependency) was
+		// evaluated, failing with "Task with name 'copyJar' not found".
+		// Force evaluation of the owning project, as the CoGo plugin jar
+		// copier already did for :gradle-plugin. Skip self (:app).
+		if (projectPath != path) {
+			evaluationDependsOn(projectPath)
+		}
+
 		val copyArtifactTask =
 			tasks.register<T>(taskName) {
 				val project =
