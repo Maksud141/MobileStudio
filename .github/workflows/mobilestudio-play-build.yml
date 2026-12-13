@@ -159,7 +159,9 @@ jobs:
             printf '%s' "$PW" > "$RUNNER_TEMP/ks-backup/password.txt"
             tar -czf "$RUNNER_TEMP/ks-backup.tar.gz" -C "$RUNNER_TEMP" ks-backup
             echo "LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQ0lqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FnOEFNSUlDQ2dLQ0FnRUF2RFNLeVBHdzFYYjh1cytnOUhmOApjbTR5ZXBGbG5qMGZhVFV2b0xiaDZEUTF6eEw0UmhlWmtvZ21WRlNZdTNlZVJ1WXhhUEZQamEyMUo3LytVUGg1CnZ6RlQ3YW5kOXlzWkhlYXpBTnZzVVRDMk1FQ3hMaEVNb1RETjRmRnB2MDE2VGtQWVJBT0dvQmRUSFpRWlRwQzcKcDI2QXNTSkx0ZllnN1pmU20wRndIQzhjMTBQNE9wZysyVWw2cXNWdWFjamUvbVlzSys5Rkk0MWpvRmpHK1hjeApjVXhGVXBSN3lTZTk0QThMckVubzVzd2MvT2JYVjEzWFNpRVJQdkE5aUoyU3RKY1pTcExHY0R5Z0RHNUZhNDUxCkxGcVpYSWRsamRIbHlCbjlQZjNiSGc0RmhGN1dwK0NVdUhMai84NzZraWtwVVpJTkpJWnRXRXVHZFQ0blg0d0QKbitzWWlSaUY5bUxyeUVDUlJZanN2ZVVVWHhwQ3ZpWkdzbUxZRitibXo2SkRHUDcwSGxZems0NStzR05LazNORApsSHB2eHhxWFplT0ZBazViUEpxMjEzYWxhclZQNmRvK25uc2NrOGYxM2RKQWZvdXViak92OGdNbi9zaVpmdktxClJnNVRtcU5vM1lQM0Y0amE0ZWFuK1AyYTBoVVdkOENPblVRN0NnM1lMdjV1QVpjL2xYUVd2ZFhhdWlocVhHc0wKNTZ3aUVDMkpEVVNJNGo0eS9XWDJDQ3hHcXJTV0pucDNFOHZhSGZCbjYraGx5VmI1QTZsejBSandBWWxlOXA0NApMRm1tRERXL2hMNU13ZHY2Q251THc4K0pnYjFBWTlHaVZiejF5K0ZKSHkrdjM1NWtmK0NpTytudlJiWVVCc0d4ClhPNW9jQnlNdHNmNkwzVVNScFhRWWVNQ0F3RUFBUT09Ci0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLQo=" | base64 -d > "$RUNNER_TEMP/backup-public.pem"
-            openssl smime -encrypt -binary -aes-256-cbc -in "$RUNNER_TEMP/ks-backup.tar.gz" -out keystore-backup.enc -outform DER "$RUNNER_TEMP/backup-public.pem"
+            openssl rand 32 > "$RUNNER_TEMP/ks-aes.key"
+            openssl enc -aes-256-cbc -pbkdf2 -in "$RUNNER_TEMP/ks-backup.tar.gz" -out keystore-backup.enc -pass file:"$RUNNER_TEMP/ks-aes.key"
+            openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/backup-public.pem" -pkeyopt rsa_padding_mode:oaep -in "$RUNNER_TEMP/ks-aes.key" -out keystore-backup.key.enc
             echo "Upload keystore generated; encrypted backup ready."
           fi
 
@@ -214,7 +216,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MobileStudio-keystore-backup-encrypted
-          path: keystore-backup.enc
+          path: |
+            keystore-backup.enc
+            keystore-backup.key.enc
           if-no-files-found: ignore
           retention-days: 90
 
