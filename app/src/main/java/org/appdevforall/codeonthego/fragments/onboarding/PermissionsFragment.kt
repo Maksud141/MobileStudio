@@ -381,9 +381,9 @@ class PermissionsFragment :
 		setData: Boolean = true,
 	): Boolean {
 		val intent = Intent(action)
-		intent.putExtra(Settings.EXTRA_APP_PACKAGE, BuildInfo.PACKAGE_NAME)
+		intent.putExtra(Settings.EXTRA_APP_PACKAGE, BuildInfo.APPLICATION_ID)
 		if (setData) {
-			intent.setData(Uri.fromParts("package", BuildInfo.PACKAGE_NAME, null))
+			intent.setData(Uri.fromParts("package", BuildInfo.APPLICATION_ID, null))
 		}
 		return try {
 			settingsTogglePermissionRequestLauncher.launch(intent)

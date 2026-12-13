@@ -27,6 +27,8 @@ public class BuildInfo {
   // ---------- Basic info -----------------
   public static final String INTERNAL_NAME = "@@INTERNAL_NAME@@";
   public static final String PACKAGE_NAME = "@@PACKAGE_NAME@@";
+  // MobileStudio applicationId; PACKAGE_NAME above is the legacy namespace/plugin id.
+  public static final String APPLICATION_ID = "@@APPLICATION_ID@@";
 
   // ---------- Tooling version info --------------
   public static final String AGP_VERSION_MININUM = "@@AGP_VERSION_MININUM@@";

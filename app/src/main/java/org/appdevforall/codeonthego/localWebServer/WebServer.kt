@@ -36,16 +36,16 @@ data class ServerConfig(
 			"/Download/documentation.db",
 	val debugEnablePath: String =
 		getExternalStorageDirectory().toString() +
-			"/Download/CodeOnTheGo.webserver.debug",
+			"/Download/MobileStudio.webserver.debug",
 	val experimentsEnablePath: String =
 		getExternalStorageDirectory().toString() +
-			"/Download/CodeOnTheGo.exp",
+			"/Download/MobileStudio.exp",
 	// TODO: Centralize this concept. --DS, 9-Feb-2026
 	val clearCacheEnablePath: String =
 		getExternalStorageDirectory().toString() +
-			"/Download/CodeOnTheGo.webserver.cs0",
+			"/Download/MobileStudio.webserver.cs0",
 	// Yes, this is hack code.
-	val projectDatabasePath: String = "/data/data/com.itsaky.androidide/databases/RecentProject_database",
+	val projectDatabasePath: String = "/data/data/com.mobilestudio.app/databases/RecentProject_database",
 	// ADFA-5175: how often the sdcard debug database may be stat'ed. It lives on FUSE-backed
 	// emulated storage, and it is a developer-only override, so once a second is plenty.
 	val debugDatabaseCheckIntervalMs: Long = 1000,

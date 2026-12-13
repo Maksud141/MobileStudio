@@ -26,9 +26,19 @@ import org.gradle.api.JavaVersion
  */
 object BuildConfig {
 	/** The internal name for the IDE */
-	const val INTERNAL_NAME = "CodeOnTheGo"
+	const val INTERNAL_NAME = "MobileStudio"
 
-	/** AndroidIDE's package name. */
+	/**
+	 * MobileStudio's applicationId (the installed app's package name on device).
+	 *
+	 * Deliberately separate from [PACKAGE_NAME]: that legacy value is also the
+	 * Gradle namespace of ~80 modules, the R/BuildConfig class packages and the
+	 * injected Gradle plugin id, so changing it would break the build. Runtime
+	 * self-package checks must use this value (via BuildInfo.APPLICATION_ID).
+	 */
+	const val APPLICATION_ID = "com.mobilestudio.app"
+
+	/** Legacy AndroidIDE namespace / Gradle plugin id. Not the applicationId. */
 	const val PACKAGE_NAME = "com.itsaky.androidide"
 
 	/** The compile SDK version. */

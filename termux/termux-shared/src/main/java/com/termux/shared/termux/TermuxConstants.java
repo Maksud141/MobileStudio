@@ -339,9 +339,9 @@ public final class TermuxConstants {
      */
 
     /** Termux app name */
-    public static final String TERMUX_APP_NAME = "Code on the Go"; // Default: "Termux"
+    public static final String TERMUX_APP_NAME = "MobileStudio"; // Default: "Termux"
     /** Termux package name */
-    public static final String TERMUX_PACKAGE_NAME = "com.itsaky.androidide"; // Default: "com.termux"
+    public static final String TERMUX_PACKAGE_NAME = "com.mobilestudio.app"; // Default: "com.termux"
     /** Termux GitHub repo name */
     public static final String TERMUX_GITHUB_REPO_NAME = "AndroidIDE"; // Default: "termux-app"
     /** Termux GitHub repo url */
@@ -351,7 +351,7 @@ public final class TermuxConstants {
 
 
     /** CoGo APK release */
-    public static final String APK_RELEASE_COGO = "Code On the Go"; // Default: "AndroidIDE"
+    public static final String APK_RELEASE_COGO = "MobileStudio"; // Default: "AndroidIDE"
 
     /** CoGo APK release signing certificate SHA-256 digest */
     public static final String APK_RELEASE_COGO_SIGNING_CERTIFICATE_SHA256_DIGEST = "F23D6104C41D37E85E5690041A0A3F64A6DBB57DF6BBBCE2A2D51870E0D81B6B";

@@ -43,8 +43,20 @@ plugins {
 	id("com.itsaky.androidide.desugaring")
 	// Sentry gradle plugin; the SDK it wires up reports to our GlitchTip backend.
 	alias(libs.plugins.sentry)
-	alias(libs.plugins.google.services)
+	// MobileStudio: applied conditionally below, only when a real
+	// google-services.json is present (see note after this block).
+	alias(libs.plugins.google.services) apply false
 	alias(libs.plugins.kotlin.compose)
+}
+
+// MobileStudio: the Google Services (Firebase) plugin fails the build when
+// app/google-services.json is missing, and this fork ships no Firebase
+// project of its own. Apply it only when a real config file is present;
+// without it the build succeeds and Firebase Analytics stays uninitialized
+// (AnalyticsManager already guards that case). To enable Firebase later,
+// drop a real google-services.json for com.mobilestudio.app into app/.
+if (file("google-services.json").exists()) {
+	apply(plugin = "com.google.gms.google-services")
 }
 
 fun propOrEnv(name: String): String =
@@ -84,7 +96,7 @@ android {
 	namespace = BuildConfig.PACKAGE_NAME
 
 	defaultConfig {
-		applicationId = BuildConfig.PACKAGE_NAME
+		applicationId = BuildConfig.APPLICATION_ID
 		vectorDrawables.useSupportLibrary = true
 		testInstrumentationRunnerArguments["class"] = "org.appdevforall.codeonthego.OrderedTestSuite"
 	}

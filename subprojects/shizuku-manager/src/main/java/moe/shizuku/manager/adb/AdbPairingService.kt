@@ -49,7 +49,7 @@ class AdbPairingService : Service() {
 		const val ACTION_PAIR_FAILED = BuildInfo.PACKAGE_NAME + ".shizuku.action.PAIR_FAILED"
 
 		const val PERMISSION_RECEIVE_WADB_PAIR_RESULT =
-			BuildInfo.PACKAGE_NAME + ".debug.RECEIVE_WADB_PAIR_RESULT"
+			BuildInfo.APPLICATION_ID + ".debug.RECEIVE_WADB_PAIR_RESULT"
 
 		fun startIntent(context: Context): Intent = Intent(context, AdbPairingService::class.java).setAction(START_ACTION)
 
