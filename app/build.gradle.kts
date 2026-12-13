@@ -54,7 +54,7 @@ plugins {
 // project of its own. Apply it only when a real config file is present;
 // without it the build succeeds and Firebase Analytics stays uninitialized
 // (AnalyticsManager already guards that case). To enable Firebase later,
-// drop a real google-services.json for com.mobilestudio.app into app/.
+// drop a real google-services.json for com.maksud.mobilestudio into app/.
 if (file("google-services.json").exists()) {
 	apply(plugin = "com.google.gms.google-services")
 }

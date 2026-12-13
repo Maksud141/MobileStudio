@@ -56,7 +56,7 @@
 		</receiver>
 		<provider
 			android:name=".ShizukuManagerProvider"
-			android:authorities="com.mobilestudio.app.shizuku"
+			android:authorities="com.maksud.mobilestudio.shizuku"
 			android:directBootAware="true"
 			android:enabled="true"
 			android:exported="true"

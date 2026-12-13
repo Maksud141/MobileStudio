@@ -55,7 +55,7 @@ open class BaseFragment
 
 		companion object {
 			const val ANDROID_DOCS_AUTHORITY = "com.android.externalstorage.documents"
-			const val ANDROIDIDE_DOCS_AUTHORITY = "com.mobilestudio.app.documents"
+			const val ANDROIDIDE_DOCS_AUTHORITY = "com.maksud.mobilestudio.documents"
 		}
 
 		private val startForResult =

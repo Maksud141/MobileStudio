@@ -337,7 +337,7 @@ class MainActivity : EdgeToEdgeIDEActivity() {
 	private fun shouldShowPackageNameChangeDialog(): Boolean {
 		// MobileStudio: our own applicationId is expected; never prompt to
 		// download the upstream app because the package name differs.
-		if (BuildConfig.APPLICATION_ID == "com.mobilestudio.app" ||
+		if (BuildConfig.APPLICATION_ID == "com.maksud.mobilestudio" ||
 			System.currentTimeMillis() - GeneralPreferences.packageNameChangeNoticeDismissedAt < TimeUnit.DAYS.toMillis(7)
 		) {
 			return false

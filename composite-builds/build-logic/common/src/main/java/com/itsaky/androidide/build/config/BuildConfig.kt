@@ -36,7 +36,7 @@ object BuildConfig {
 	 * injected Gradle plugin id, so changing it would break the build. Runtime
 	 * self-package checks must use this value (via BuildInfo.APPLICATION_ID).
 	 */
-	const val APPLICATION_ID = "com.mobilestudio.app"
+	const val APPLICATION_ID = "com.maksud.mobilestudio"
 
 	/** Legacy AndroidIDE namespace / Gradle plugin id. Not the applicationId. */
 	const val PACKAGE_NAME = "com.itsaky.androidide"
