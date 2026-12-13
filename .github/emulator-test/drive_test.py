@@ -183,7 +183,7 @@ def onboarding(deadline):
             print("[fail] installation error banner: " + txt[:500], flush=True)
             tap_text("Dismiss")
         # order matters: finish > accept > grant > next/continue > allow
-        for label in ["Finish installation", "Accept", "Grant",
+        for label in ["Finish installation", "Keep offline", "Accept", "Grant", "Allow", "Continue", "Next", "NEXT", "OK", "Done", "Get started",
                       "Allow access to manage all files", "Allow",
                       "Next", "Continue", "Get started"]:
             if tap_text(label, wait=3):
