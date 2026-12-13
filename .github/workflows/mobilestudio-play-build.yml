@@ -144,14 +144,41 @@ jobs:
             echo "PLAY_KEYSTORE_PATH=$RUNNER_TEMP/play-upload.keystore" >> "$GITHUB_ENV"
             echo "Upload keystore decoded."
           else
-            echo "::warning::No PLAY_KEYSTORE_BASE64 secret - bundle will be debug-signed smoke build, NOT Play-uploadable."
+            # Generate upload keystore in CI; encrypted backup artifact
+            # (RSA public key below, private key held by Muse) lets us
+            # recover it for future updates. Never printed.
+            PW=$(openssl rand -base64 24)
+            echo "::add-mask::$PW"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/play-upload.keystore" -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PW" -keypass "$PW" -dname "CN=MD Maksud Alam, O=Maksud, C=BD"
+            echo "PLAY_KEYSTORE_PATH=$RUNNER_TEMP/play-upload.keystore" >> "$GITHUB_ENV"
+            echo "PLAY_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+            echo "PLAY_KEY_ALIAS=upload" >> "$GITHUB_ENV"
+            echo "PLAY_KEY_PASSWORD=$PW" >> "$GITHUB_ENV"
+            mkdir -p "$RUNNER_TEMP/ks-backup"
+            cp "$RUNNER_TEMP/play-upload.keystore" "$RUNNER_TEMP/ks-backup/"
+            printf '%s' "$PW" > "$RUNNER_TEMP/ks-backup/password.txt"
+            tar -czf "$RUNNER_TEMP/ks-backup.tar.gz" -C "$RUNNER_TEMP" ks-backup
+            cat > "$RUNNER_TEMP/backup-public.pem" <<'PEM'
+            -----BEGIN PUBLIC KEY-----
+            MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAvDSKyPGw1Xb8us+g9Hf8
+            cm4yepFlnj0faTUvoLbh6DQ1zxL4RheZkogmVFSYu3eeRuYxaPFPja21J7/+UPh5
+            vzFT7and9ysZHeazANvsUTC2MECxLhEMoTDN4fFpv016TkPYRAOGoBdTHZQZTpC7
+            p26AsSJLtfYg7ZfSm0FwHC8c10P4Opg+2Ul6qsVuacje/mYsK+9FI41joFjG+Xcx
+            cUxFUpR7ySe94A8LrEno5swc/ObXV13XSiERPvA9iJ2StJcZSpLGcDygDG5Fa451
+            LFqZXIdljdHlyBn9Pf3bHg4FhF7Wp+CUuHLj/876kikpUZINJIZtWEuGdT4nX4wD
+            n+sYiRiF9mLryECRRYjsveUUXxpCviZGsmLYF+bmz6JDGP70HlYzk45+sGNKk3ND
+            lHpvxxqXZeOFAk5bPJq213alarVP6do+nnsck8f13dJAfouubjOv8gMn/siZfvKq
+            Rg5TmqNo3YP3F4ja4ean+P2a0hUWd8COnUQ7Cg3YLv5uAZc/lXQWvdXauihqXGsL
+            56wiEC2JDUSI4j4y/WX2CCxGqrSWJnp3E8vaHfBn6+hlyVb5A6lz0RjwAYle9p44
+            LFmmDDW/hL5Mwdv6CnuLw8+Jgb1AY9GiVbz1y+FJHy+v355kf+CiO+nvRbYUBsGx
+            XO5ocByMtsf6L3USRpXQYeMCAwEAAQ==
+            -----END PUBLIC KEY-----
+            PEM
+            openssl smime -encrypt -binary -aes-256-cbc -in "$RUNNER_TEMP/ks-backup.tar.gz" -out keystore-backup.enc -outform DER "$RUNNER_TEMP/backup-public.pem"
+            echo "Upload keystore generated; encrypted backup ready."
           fi
 
       - name: Build Play AAB
-        env:
-          PLAY_KEYSTORE_PASSWORD: ${{ secrets.PLAY_KEYSTORE_PASSWORD }}
-          PLAY_KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
-          PLAY_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
         run: |
           set -o pipefail
           ./gradlew :app:bundleV8Play \
@@ -165,10 +192,6 @@ jobs:
       # assets into the play sourceSet first (after the AAB is built);
       # the test APK is therefore large (~900 MB) but self-contained.
       - name: Build Play36 test APK
-        env:
-          PLAY_KEYSTORE_PASSWORD: ${{ secrets.PLAY_KEYSTORE_PASSWORD }}
-          PLAY_KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
-          PLAY_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
         run: |
           cp -r toolchain-pack/src/main/assets/. app/src/play/assets/
           set -o pipefail
@@ -201,6 +224,14 @@ jobs:
           path: MobileStudio-play.aab
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload encrypted keystore backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobileStudio-keystore-backup-encrypted
+          path: keystore-backup.enc
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Upload build log
         if: always()
