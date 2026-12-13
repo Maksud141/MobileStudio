@@ -204,6 +204,8 @@ def main():
     print(adb("shell", "getprop", "ro.build.version.sdk"), flush=True)
     grant_permissions()
     suppress_error_dialogs()
+    # Upstream exits on x86 unless emulator flag file exists in Download
+    adb("shell", "mkdir -p /sdcard/Download && touch /sdcard/Download/S153.txt")
     dismiss_anr()
     adb("logcat", "-c")
     if not launch_app():
