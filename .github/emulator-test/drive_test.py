@@ -51,15 +51,17 @@ def nodes(xml):
     return list(root.iter("node"))
 
 def find(xml, *texts):
-    """Return (x,y) center of first node whose text/desc contains any text."""
-    for n in nodes(xml):
-        label = (n.get("text", "") + " " + n.get("content-desc", "")).strip()
-        for t in texts:
-            if t.lower() in label.lower():
-                m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
-                if m:
-                    x1, y1, x2, y2 = map(int, m.groups())
-                    return (x1 + x2) // 2, (y1 + y2) // 2, label
+    """Exact text match first, then substring (avoids tapping paragraphs)."""
+    for exact in (True, False):
+        for n in nodes(xml):
+            label = (n.get("text", "") + " " + n.get("content-desc", "")).strip()
+            for t in texts:
+                hit = label.lower() == t.lower() if exact else t.lower() in label.lower()
+                if hit:
+                    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+                    if m:
+                        x1, y1, x2, y2 = map(int, m.groups())
+                        return (x1 + x2) // 2, (y1 + y2) // 2, label
     return None
 
 def tap_text(*texts, wait=2):
