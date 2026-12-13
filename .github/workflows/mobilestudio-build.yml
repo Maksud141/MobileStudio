@@ -1,0 +1,141 @@
+# MobileStudio debug build on GitHub-hosted runners.
+#
+# MobileStudio is a GPL-3.0 fork of Code on the Go (App Dev for All).
+# Upstream CI (.github/upstream-workflows-disabled/debug.yml) builds on
+# self-hosted runners with flox and injects google-services.json from a
+# secret. This workflow instead uses a standard ubuntu-latest runner:
+#   - JDK 21 + Android SDK 36 / build-tools 36.0.0 / NDK 29.0.14206865
+#     (the same toolchain flox/base installs upstream)
+#   - No Firebase secret needed: app/build.gradle.kts applies the Google
+#     Services plugin only when a real app/google-services.json exists.
+#   - Builds BOTH artifacts a debug install needs:
+#       1. the v8 (arm64) debug APK (:app:assembleV8Debug)
+#       2. assets-arm64-v8a.zip (:app:assembleV8Assets) — debug builds use
+#          SplitAssetsInstaller, which expects this zip in the phone's
+#          Download folder on first run.
+#     In CI, assembleV8Debug does not depend on assetsDownloadDebug
+#     (isCiCd check in app/build.gradle.kts), so we run it explicitly
+#     first to fetch the on-device assets (bootstrap, Android SDK zip,
+#     Gradle distribution, docs DB) from the upstream dev-assets server.
+
+name: MobileStudio Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, mobilestudio]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobilestudio-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  INCLUDE_LLAMA_ASSETS: "false"
+  MOBILSTUDIO_JVMARGS: >-
+    -Xmx6g -Dkotlin.daemon.jvm.options=-Xmx4g -XX:+HeapDumpOnOutOfMemoryError
+    --add-opens java.base/java.lang=ALL-UNNAMED
+    --add-opens java.base/java.util=ALL-UNNAMED
+    --add-opens java.base/java.io=ALL-UNNAMED
+
+jobs:
+  build:
+    name: Build MobileStudio v8 debug APK + assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate MobileStudio icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 scripts/generate_mobilestudio_icons.py
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk/26.* /usr/local/lib/android/sdk/ndk/27.* || true
+          df -h /
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages (platform 36, build-tools, NDK 29, CMake)
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;29.0.14206865" \
+            "cmake;3.31.6"
+
+      - name: Set up Gradle (with build cache)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Cache downloaded on-device assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/android-sdk-arm64-v8a.zip
+            assets/bootstrap-arm64-v8a.zip
+            assets/documentation.db
+            assets/gradle-*.zip
+            assets/gradle-api-*.zip
+            assets/localMvnRepository.zip
+            assets/core.cgt
+          key: mobilestudio-debug-assets-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: |
+            mobilestudio-debug-assets-
+
+      - name: Download on-device assets
+        run: |
+          ./gradlew :app:assetsDownloadDebug --no-daemon --max-workers=4 \
+            "-Dorg.gradle.jvmargs=$MOBILSTUDIO_JVMARGS" \
+            -Pandroid.aapt2.daemonHeapSize=2048M \
+            -PassetsSkip=assets/android-sdk-armeabi-v7a.zip,assets/bootstrap-armeabi-v7a.zip
+
+      - name: Build APK and assets zip
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleV8Debug :app:assembleV8Assets \
+            --no-daemon --parallel --max-workers=4 \
+            "-Dorg.gradle.jvmargs=$MOBILSTUDIO_JVMARGS" \
+            -Pandroid.aapt2.daemonHeapSize=2048M \
+            2>&1 | tee "$RUNNER_TEMP/mobilestudio-build.log"
+
+      - name: Show built artifacts
+        run: |
+          ls -lh app/build/outputs/apk/v8/debug/*.apk
+          ls -lh app/build/outputs/assets/assets-arm64-v8a.zip
+
+      - name: Upload APK + assets zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobileStudio-v8-debug
+          path: |
+            app/build/outputs/apk/v8/debug/*.apk
+            app/build/outputs/assets/assets-arm64-v8a.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobileStudio-build-log
+          path: ${{ runner.temp }}/mobilestudio-build.log
+          if-no-files-found: ignore
+          retention-days: 14
