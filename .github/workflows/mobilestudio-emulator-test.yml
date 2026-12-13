@@ -1,0 +1,81 @@
+# MobileStudio Play36 on-device test in CI emulator.
+# Installs the Play36 test APK (artifact of run 49115587370) on an
+# arm64 emulator, drives onboarding + project creation + in-app build,
+# uploads screenshots/UI dumps/logcat even on failure.
+# NOTE: scripts live in repo at .github/emulator-test/drive_test.py
+# (parent: copy workspace emulator-test/drive_test.py there when adding).
+name: MobileStudio Emulator Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Run ID containing MobileStudio-play36-test-apk artifact"
+        default: "49115587370"
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  emulator-test:
+    name: Play36 emulator build-inside-app test
+    runs-on: macos-14   # Apple Silicon arm64; arm64 emulator with HVF accel
+    timeout-minutes: 170
+    env:
+      OUT_DIR: emulator-out
+    steps:
+      - name: Checkout (for drive script)
+        uses: actions/checkout@v4
+
+      - name: Runner resources
+        run: |
+          sysctl -n machdep.cpu.brand_string; sysctl -n hw.memsize
+          df -h / /Users/runner
+
+      - name: Download Play36 test APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: MobileStudio-play36-test-apk
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: apk-artifact
+
+      - name: Unzip APK
+        run: |
+          ls -lh apk-artifact
+          cd apk-artifact && unzip -o -q '*.zip' || true
+          find . -name '*.apk' -exec ls -lh {} \;
+          APK=$(find "$PWD" -name 'MobileStudio-play36-test.apk' | head -1)
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+
+      - name: Run emulator test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_6
+          cores: 3
+          ram-size: 6144M
+          heap-size: 1024M
+          disk-size: 16384M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            adb wait-for-device
+            adb shell getprop ro.product.cpu.abi
+            adb shell df -h /data
+            time adb install -r -g "$APK_PATH"
+            adb shell pm list packages | grep mobilestudio
+            python3 .github/emulator-test/drive_test.py
+
+      - name: Upload screenshots, dumps, logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilestudio-emulator-test-output
+          path: emulator-out
+          if-no-files-found: warn
+          retention-days: 14
