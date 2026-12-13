@@ -114,6 +114,10 @@ android {
 			manifestPlaceholders["sentryDsn"] = glitchtipDsn
 		}
 		release {
+			// MobileStudio: sign test releases with the debug key so the
+			// single-file (bundled-assets) APK is installable directly.
+			// The final Play Store release must use MD's own keystore.
+			signingConfig = signingConfigs.getByName("debug")
 			manifestPlaceholders["sentryDsn"] = glitchtipDsn
 		}
 		create("profileable") {
