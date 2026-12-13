@@ -42,7 +42,7 @@ env:
 
 jobs:
   build:
-    name: Build MobileStudio v8 debug APK + assets
+    name: Build MobileStudio v8 release APK (single file, bundled assets)
     runs-on: ubuntu-latest
     timeout-minutes: 180
 
@@ -87,45 +87,39 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            assets/android-sdk-arm64-v8a.zip
-            assets/bootstrap-arm64-v8a.zip
-            assets/documentation.db
-            assets/gradle-*.zip
-            assets/gradle-api-*.zip
-            assets/localMvnRepository.zip
-            assets/core.cgt
-          key: mobilestudio-debug-assets-${{ hashFiles('app/build.gradle.kts') }}
+            assets/release/common/**
+            assets/release/v8/**
+          key: mobilestudio-release-assets-${{ hashFiles('app/build.gradle.kts') }}
           restore-keys: |
-            mobilestudio-debug-assets-
+            mobilestudio-release-assets-
 
       - name: Download on-device assets
         run: |
-          ./gradlew :app:assetsDownloadDebug --no-daemon --max-workers=4 \
+          ./gradlew :app:assetsDownloadRelease --no-daemon --max-workers=4 \
             "-Dorg.gradle.jvmargs=$MOBILSTUDIO_JVMARGS" \
             -Pandroid.aapt2.daemonHeapSize=2048M \
-            -PassetsSkip=assets/android-sdk-armeabi-v7a.zip,assets/bootstrap-armeabi-v7a.zip
+            -PassetsSkip=assets/release/v7/data/common/android-sdk.zip.br,assets/release/v7/data/common/bootstrap.zip.br
 
-      - name: Build APK and assets zip
+      - name: Build single-file release APK (assets bundled inside)
         run: |
           set -o pipefail
-          ./gradlew :app:assembleV8Debug :app:assembleV8Assets \
+          ./gradlew :app:assembleV8Release \
             --no-daemon --parallel --max-workers=4 \
             "-Dorg.gradle.jvmargs=$MOBILSTUDIO_JVMARGS" \
             -Pandroid.aapt2.daemonHeapSize=2048M \
             2>&1 | tee "$RUNNER_TEMP/mobilestudio-build.log"
 
-      - name: Show built artifacts
+      - name: Show built APK
         run: |
-          ls -lh app/build/outputs/apk/v8/debug/*.apk
-          ls -lh app/build/outputs/assets/assets-arm64-v8a.zip
+          ls -lh app/build/outputs/apk/v8/release/*.apk
+          cp app/build/outputs/apk/v8/release/*.apk MobileStudio.apk
+          ls -lh MobileStudio.apk
 
-      - name: Upload APK + assets zip
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MobileStudio-v8-debug
-          path: |
-            app/build/outputs/apk/v8/debug/*.apk
-            app/build/outputs/assets/assets-arm64-v8a.zip
+          name: MobileStudio-v8-release
+          path: MobileStudio.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -138,10 +132,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release v0.2.0 (single file)
         if: github.ref == 'refs/heads/mobilestudio'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/v8/debug/*.apk MobileStudio.apk
-          gh release create v0.1.0-debug MobileStudio.apk app/build/outputs/assets/assets-arm64-v8a.zip --title "MobileStudio v0.1.0 (first test build)" --notes "Install MobileStudio.apk, and put assets-arm64-v8a.zip in your phone Download folder before first launch." --target mobilestudio || gh release upload v0.1.0-debug MobileStudio.apk app/build/outputs/assets/assets-arm64-v8a.zip --clobber
+          gh release create v0.2.0 MobileStudio.apk --title "MobileStudio v0.2.0 (single file)" --notes "Single-file build: everything is inside the APK. Just download MobileStudio.apk and install. No separate assets file needed. Based on Code on the Go (GPL-3.0)." --target mobilestudio || gh release upload v0.2.0 MobileStudio.apk --clobber
