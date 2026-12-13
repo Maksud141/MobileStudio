@@ -1,0 +1,24 @@
+name: Publish Play AAB Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MobileStudio-play-aab
+          run-id: 49147661137
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: aab-artifact
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd aab-artifact && unzip -o -q '*.zip' || true
+          AAB=$(find "$PWD" -name '*.aab' | head -1)
+          ls -lh "$AAB"
+          gh release create v0.3.0-play-aab "$AAB" --repo Maksud141/MobileStudio --target mobilestudio-play36 --title "MobileStudio Play AAB" --notes "Signed Play bundle for closed testing upload." || gh release upload v0.3.0-play-aab "$AAB" --repo Maksud141/MobileStudio --clobber
