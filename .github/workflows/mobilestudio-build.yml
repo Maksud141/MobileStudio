@@ -26,7 +26,7 @@ on:
     branches: [main, mobilestudio]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: mobilestudio-build-${{ github.ref }}
@@ -137,3 +137,11 @@ jobs:
           path: ${{ runner.temp }}/mobilestudio-build.log
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/mobilestudio'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/v8/debug/*.apk MobileStudio.apk
+          gh release create v0.1.0-debug MobileStudio.apk app/build/outputs/assets/assets-arm64-v8a.zip --title "MobileStudio v0.1.0 (first test build)" --notes "Install MobileStudio.apk, and put assets-arm64-v8a.zip in your phone Download folder before first launch." --target mobilestudio || gh release upload v0.1.0-debug MobileStudio.apk app/build/outputs/assets/assets-arm64-v8a.zip --clobber
