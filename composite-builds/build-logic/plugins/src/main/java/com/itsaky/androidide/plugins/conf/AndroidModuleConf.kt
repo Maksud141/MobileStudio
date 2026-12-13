@@ -86,6 +86,10 @@ fun hasBundledAssets(variant: Variant): Boolean =
 	when (variant.buildType) {
 		INSTRUMENTATION_BUILD_TYPE -> true
 		PROFILEABLE_BUILD_TYPE -> false
+		// MobileStudio Play variant: assets ship in the toolchain asset pack,
+		// not in the base module (see AssetsInstaller.kt, which reads them
+		// through AssetManager either way).
+		"play" -> false
 		else -> !variant.debuggable
 	}
 

@@ -23,6 +23,10 @@ sealed interface AssetsInstaller {
 			when (BuildConfig.BUILD_TYPE) {
 				"instrumentation" -> true
 				"profileable" -> false
+				// MobileStudio Play variant: toolchain assets arrive in a Play Asset
+				// Delivery install-time pack, which Play merges into the app asset
+				// space, so the bundled installer reads them unchanged.
+				"play" -> true
 				else -> !BuildConfig.DEBUG
 			}
 

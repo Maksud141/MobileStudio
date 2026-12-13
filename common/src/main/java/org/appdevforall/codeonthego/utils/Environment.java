@@ -180,6 +180,23 @@ public final class Environment {
 		BASH_SHELL = new File(BIN_DIR, "bash");
 		LOGIN_SHELL = new File(BIN_DIR, "login");
 
+		// MobileStudio Play36: at targetSdk 29+ Android forbids exec of
+		// files in writable app storage (W^X), so the extracted prefix
+		// binaries above cannot run in the Play variant. Executables
+		// repackaged as lib*.so in jniLibs are extracted by the installer
+		// to nativeLibraryDir (read-only) and CAN exec. Prefer those when
+		// present; GitHub variant (targetSdk 28) has no such libs and is
+		// unchanged. See hidden_files/target36-feasibility.md.
+		if (context.getApplicationInfo().targetSdkVersion >= 29) {
+			String nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
+			if (nativeLibDir != null) {
+				JAVA = nativeExecOr(nativeLibDir, "libjava.so", JAVA);
+				BASH_SHELL = nativeExecOr(nativeLibDir, "libbash.so", BASH_SHELL);
+				LOGIN_SHELL = nativeExecOr(nativeLibDir, "liblogin.so", LOGIN_SHELL);
+				AAPT2 = nativeExecOr(nativeLibDir, "libaapt2.so", AAPT2);
+			}
+		}
+
 		GRADLE_DISTS = mkdirIfNotExists(new File(ANDROIDIDE_HOME, "gradle-dists"));
 		LOCAL_MAVEN_DIR = mkdirIfNotExists(new File(HOME, "maven/localMvnRepository"));
 
@@ -203,6 +220,11 @@ public final class Environment {
 		System.setProperty(JavacConfigProvider.PROP_ANDROIDIDE_JAVA_HOME, JAVA_HOME.getAbsolutePath());
 
 		isInitialized.set(true);
+	}
+
+	private static File nativeExecOr(String nativeLibDir, String libName, File fallback) {
+		File candidate = new File(nativeLibDir, libName);
+		return candidate.isFile() ? candidate : fallback;
 	}
 
 	public static File mkdirIfNotExists(File in) {

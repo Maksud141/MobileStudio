@@ -103,6 +103,7 @@ include(
 	":annotations",
 	":actions",
 	":app",
+	":toolchain-pack",
 	":build-info",
 	":common",
 	":common-compose",

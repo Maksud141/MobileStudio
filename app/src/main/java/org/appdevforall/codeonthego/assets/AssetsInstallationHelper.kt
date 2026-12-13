@@ -231,6 +231,12 @@ object AssetsInstallationHelper {
 			// wait for all jobs to complete
 			installerJobs.joinAll()
 
+			// MobileStudio Play36: prefix executables cannot exec from writable
+			// storage at targetSdk 29+; point them at nativeLibraryDir copies.
+			// No-op for the GitHub variant (targetSdk 28). Idempotent.
+			onProgress(Progress("Linking native executables..."))
+			Play36NativeLinker.linkNativeExecutables(context)
+
 			// then cancel progress updater
 			progressUpdater.cancel()
 		} finally {

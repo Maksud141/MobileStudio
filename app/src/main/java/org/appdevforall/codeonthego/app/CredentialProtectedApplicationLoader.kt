@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import org.appdevforall.codeonthego.activities.CrashHandlerActivity
 import org.appdevforall.codeonthego.activities.editor.IDELogcatReader
 import org.appdevforall.codeonthego.api.BuildOutputProvider
+import org.appdevforall.codeonthego.assets.Play36NativeLinker
 import org.appdevforall.codeonthego.api.LogsProvider
 import org.appdevforall.codeonthego.editor.schemes.IDEColorSchemeProvider
 import org.appdevforall.codeonthego.eventbus.events.plugin.PluginCrashedEvent
@@ -114,6 +115,13 @@ internal object CredentialProtectedApplicationLoader :
 			initializeWorkManagerSafely(app)
 
 			Environment.init(app)
+
+			// MobileStudio Play36: nativeLibraryDir changes on every app
+			// update, so re-point prefix symlinks at the current libs.
+			// No-op below targetSdk 29; idempotent.
+			GlobalScope.launch(Dispatchers.IO) {
+				Play36NativeLinker.linkNativeExecutables(app)
+			}
 
 			// refresh, not initialize: the device-protected phase already read the flags,
 			// but in direct boot mode it could not see external storage and read every flag

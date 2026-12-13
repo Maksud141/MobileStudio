@@ -106,7 +106,24 @@ android {
 			enableV2Signing = true
 			enableV3Signing = true
 		}
+		// MobileStudio Play upload key, supplied only via CI secrets
+		// (PLAY_KEYSTORE_PATH / PLAY_KEYSTORE_PASSWORD / PLAY_KEY_ALIAS /
+		// PLAY_KEY_PASSWORD). Never commit a keystore or passwords.
+		create("playUpload") {
+			val keystorePath = propOrEnv("PLAY_KEYSTORE_PATH")
+			if (keystorePath.isNotEmpty()) {
+				storeFile = file(keystorePath)
+				storePassword = propOrEnv("PLAY_KEYSTORE_PASSWORD")
+				keyAlias = propOrEnv("PLAY_KEY_ALIAS")
+				keyPassword = propOrEnv("PLAY_KEY_PASSWORD")
+			}
+		}
 	}
+
+	// MobileStudio: Play Asset Delivery install-time pack with the toolchain
+	// assets (SDK/Gradle/bootstrap), keeping the base module small. Only
+	// bundle tasks include it; APK tasks ignore asset packs.
+	assetPacks += listOf(":toolchain-pack")
 
 	buildTypes {
 		debug {
@@ -119,6 +136,22 @@ android {
 			// The final Play Store release must use MD's own keystore.
 			signingConfig = signingConfigs.getByName("debug")
 			manifestPlaceholders["sentryDsn"] = glitchtipDsn
+		}
+		create("play") {
+			initWith(getByName("release"))
+			matchingFallbacks += "release"
+			// No crash-reporting DSN in the Play variant: nothing is sent
+			// unless a real DSN is deliberately configured later.
+			manifestPlaceholders["sentryDsn"] = ""
+			// Upload-key signing when CI secrets provide it; debug key only
+			// as a local/CI smoke-build fallback (Play rejects debug-signed
+			// bundles for production, which is the safe failure mode).
+			signingConfig =
+				if (propOrEnv("PLAY_KEYSTORE_PATH").isNotEmpty()) {
+					signingConfigs.getByName("playUpload")
+				} else {
+					signingConfigs.getByName("debug")
+				}
 		}
 		create("profileable") {
 			initWith(getByName("release"))
@@ -159,6 +192,15 @@ android {
 		getByName("profileable") {
 			java.srcDir("src/release/java")
 			kotlin.srcDir("src/release/java")
+		}
+		getByName("play") {
+			java.srcDir("src/release/java")
+			kotlin.srcDir("src/release/java")
+			// MobileStudio Play36: toolchain executables repackaged as
+			// lib*.so by scripts/play36_extract_native_execs.py in CI so
+			// they land in nativeLibraryDir (exec-allowed at targetSdk 36).
+			// Directory is generated in CI, not committed.
+			jniLibs.srcDir("src/play/jniLibs")
 		}
 	}
 
@@ -1856,4 +1898,14 @@ tasks.register("assetsDownloadRelease") {
 	doLast {
 		assetsDownload(releaseAssets, rootProject.projectDir)
 	}
+}
+
+// MobileStudio Play36: only the `play` build type targets API 36 (Play
+// requirement). GitHub/debug/release variants keep TARGET_SDK=28 from
+// AndroidModuleConf, so the v0.2.0 single-file APK is untouched.
+// AGP 9: targetSdk lives on GeneratesApkBuilder in beforeVariants.
+androidComponents.beforeVariants(
+	androidComponents.selector().withBuildType("play")
+) { variant ->
+	(variant as com.android.build.api.variant.GeneratesApkBuilder).targetSdk = 36
 }
