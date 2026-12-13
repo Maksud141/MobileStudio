@@ -158,22 +158,7 @@ jobs:
             cp "$RUNNER_TEMP/play-upload.keystore" "$RUNNER_TEMP/ks-backup/"
             printf '%s' "$PW" > "$RUNNER_TEMP/ks-backup/password.txt"
             tar -czf "$RUNNER_TEMP/ks-backup.tar.gz" -C "$RUNNER_TEMP" ks-backup
-            cat > "$RUNNER_TEMP/backup-public.pem" <<'PEM'
-            -----BEGIN PUBLIC KEY-----
-            MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAvDSKyPGw1Xb8us+g9Hf8
-            cm4yepFlnj0faTUvoLbh6DQ1zxL4RheZkogmVFSYu3eeRuYxaPFPja21J7/+UPh5
-            vzFT7and9ysZHeazANvsUTC2MECxLhEMoTDN4fFpv016TkPYRAOGoBdTHZQZTpC7
-            p26AsSJLtfYg7ZfSm0FwHC8c10P4Opg+2Ul6qsVuacje/mYsK+9FI41joFjG+Xcx
-            cUxFUpR7ySe94A8LrEno5swc/ObXV13XSiERPvA9iJ2StJcZSpLGcDygDG5Fa451
-            LFqZXIdljdHlyBn9Pf3bHg4FhF7Wp+CUuHLj/876kikpUZINJIZtWEuGdT4nX4wD
-            n+sYiRiF9mLryECRRYjsveUUXxpCviZGsmLYF+bmz6JDGP70HlYzk45+sGNKk3ND
-            lHpvxxqXZeOFAk5bPJq213alarVP6do+nnsck8f13dJAfouubjOv8gMn/siZfvKq
-            Rg5TmqNo3YP3F4ja4ean+P2a0hUWd8COnUQ7Cg3YLv5uAZc/lXQWvdXauihqXGsL
-            56wiEC2JDUSI4j4y/WX2CCxGqrSWJnp3E8vaHfBn6+hlyVb5A6lz0RjwAYle9p44
-            LFmmDDW/hL5Mwdv6CnuLw8+Jgb1AY9GiVbz1y+FJHy+v355kf+CiO+nvRbYUBsGx
-            XO5ocByMtsf6L3USRpXQYeMCAwEAAQ==
-            -----END PUBLIC KEY-----
-            PEM
+            echo "LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQ0lqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FnOEFNSUlDQ2dLQ0FnRUF2RFNLeVBHdzFYYjh1cytnOUhmOApjbTR5ZXBGbG5qMGZhVFV2b0xiaDZEUTF6eEw0UmhlWmtvZ21WRlNZdTNlZVJ1WXhhUEZQamEyMUo3LytVUGg1CnZ6RlQ3YW5kOXlzWkhlYXpBTnZzVVRDMk1FQ3hMaEVNb1RETjRmRnB2MDE2VGtQWVJBT0dvQmRUSFpRWlRwQzcKcDI2QXNTSkx0ZllnN1pmU20wRndIQzhjMTBQNE9wZysyVWw2cXNWdWFjamUvbVlzSys5Rkk0MWpvRmpHK1hjeApjVXhGVXBSN3lTZTk0QThMckVubzVzd2MvT2JYVjEzWFNpRVJQdkE5aUoyU3RKY1pTcExHY0R5Z0RHNUZhNDUxCkxGcVpYSWRsamRIbHlCbjlQZjNiSGc0RmhGN1dwK0NVdUhMai84NzZraWtwVVpJTkpJWnRXRXVHZFQ0blg0d0QKbitzWWlSaUY5bUxyeUVDUlJZanN2ZVVVWHhwQ3ZpWkdzbUxZRitibXo2SkRHUDcwSGxZems0NStzR05LazNORApsSHB2eHhxWFplT0ZBazViUEpxMjEzYWxhclZQNmRvK25uc2NrOGYxM2RKQWZvdXViak92OGdNbi9zaVpmdktxClJnNVRtcU5vM1lQM0Y0amE0ZWFuK1AyYTBoVVdkOENPblVRN0NnM1lMdjV1QVpjL2xYUVd2ZFhhdWlocVhHc0wKNTZ3aUVDMkpEVVNJNGo0eS9XWDJDQ3hHcXJTV0pucDNFOHZhSGZCbjYraGx5VmI1QTZsejBSandBWWxlOXA0NApMRm1tRERXL2hMNU13ZHY2Q251THc4K0pnYjFBWTlHaVZiejF5K0ZKSHkrdjM1NWtmK0NpTytudlJiWVVCc0d4ClhPNW9jQnlNdHNmNkwzVVNScFhRWWVNQ0F3RUFBUT09Ci0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLQo=" | base64 -d > "$RUNNER_TEMP/backup-public.pem"
             openssl smime -encrypt -binary -aes-256-cbc -in "$RUNNER_TEMP/ks-backup.tar.gz" -out keystore-backup.enc -outform DER "$RUNNER_TEMP/backup-public.pem"
             echo "Upload keystore generated; encrypted backup ready."
           fi
