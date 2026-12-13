@@ -82,6 +82,7 @@ internal object CredentialProtectedApplicationLoader :
 	val isLoaded: Boolean
 		get() = _isLoaded.get()
 
+	@OptIn(DelicateCoroutinesApi::class)
 	override suspend fun load(app: IDEApplication) {
 		if (isLoaded) {
 			logger.warn("Attempt to perform multiple loads of the application. Ignoring.")
