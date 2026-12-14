@@ -35,7 +35,7 @@ class SplashActivity : Activity() {
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 
-		if (!hasEnoughStorageAvailable()) {
+		if (!runCatching { hasEnoughStorageAvailable() }.getOrDefault(true)) {
 			showLowStorageDialog()
 			return
 		}

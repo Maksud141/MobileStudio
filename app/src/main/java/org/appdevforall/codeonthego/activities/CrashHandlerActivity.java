@@ -48,6 +48,10 @@ public class CrashHandlerActivity extends IDEActivity {
 		}
 
 		final var fragment = CrashReportFragment.newInstance();
+		if (fragment.getArguments() != null) {
+			fragment.getArguments().putString(
+					CrashReportFragment.KEY_TRACE, extra.getString(TRACE_KEY));
+		}
 
 		getSupportFragmentManager()
 				.beginTransaction()

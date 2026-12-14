@@ -62,12 +62,19 @@ def is_arm64_elf(data: bytes) -> bool:
 
 
 def base_lib_name(path: str) -> str:
+    # MobileStudio: prefix every toolchain lib with libms_ so it can never
+    # shadow an app JNI library of the same name in nativeLibraryDir.
+    # Proven collision in the 261214024 bundle: the toolchain brotli
+    # library packaged as libbrotli.so replaced brotli4j's JNI libbrotli.so
+    # (no Java_* symbols), breaking Brotli4jLoader at startup/setup.
+    # Runtime exec/dlopen still works: Play36NativeLinker symlinks the
+    # prefix paths (the names DT_NEEDED lookup uses) to these files.
     stem = re.sub(r"[^A-Za-z0-9_]", "_", Path(path).name)
     if stem.startswith("lib") and stem.endswith("_so"):
-        return stem[:-3] + ".so"
+        return "libms_" + stem[3:-3] + ".so"
     if stem.endswith("_so"):
-        return "lib" + stem[:-3] + ".so"
-    return "lib" + stem + ".so"
+        return "libms_" + stem[:-3] + ".so"
+    return "libms_" + stem + ".so"
 
 
 def iter_members(zf: zipfile.ZipFile):

@@ -386,7 +386,20 @@ class GradleBuildService :
 	) {
 		log.info("Showing notification to user...")
 		createNotificationChannels()
-		startForeground(NOTIFICATION_ID, buildNotification(message, isProgress))
+		// MobileStudio Play variant ships without FOREGROUND_SERVICE
+		// permission (Play declaration pending); startForeground would
+		// throw SecurityException there. Degrade to a plain notification.
+		runCatching {
+			startForeground(NOTIFICATION_ID, buildNotification(message, isProgress))
+		}.onFailure { e ->
+			log.warn("startForeground failed; posting plain notification", e)
+			runCatching {
+				notificationManager?.notify(
+					NOTIFICATION_ID,
+					buildNotification(message, isProgress),
+				)
+			}
+		}
 	}
 
 	private fun createNotificationChannels() {

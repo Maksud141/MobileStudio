@@ -84,25 +84,31 @@ internal object DeviceProtectedApplicationLoader :
 			),
 		)
 
-		migrateLegacyConsent(app)
-		initTelemetryIfConsented(app)
-
-		ShizukuSettings.initialize()
-
-		EventBus
-			.builder()
-			.addIndex(AppEventsIndex())
-			.addIndex(EditorEventsIndex())
-			.addIndex(ProjectsApiEventsIndex())
-			.addIndex(LspApiEventsIndex())
-			.addIndex(LspJavaEventsIndex())
-			.installDefaultEventBus(true)
-
-		EventBus.getDefault().register(crashEventSubscriber)
-
-		EditorColorScheme.setDefault(SchemeAndroidIDE.newInstance(null))
-
-		ReflectionUtils.bypassHiddenAPIReflectionRestrictions()
+		// MobileStudio: each startup step is non-fatal; a failure in an
+		// optional subsystem must not crash the app on launch.
+		runCatching { migrateLegacyConsent(app) }
+			.onFailure { logger.error("migrateLegacyConsent failed", it) }
+		runCatching { initTelemetryIfConsented(app) }
+			.onFailure { logger.error("initTelemetryIfConsented failed", it) }
+		runCatching { ShizukuSettings.initialize() }
+			.onFailure { logger.error("ShizukuSettings.initialize failed", it) }
+		runCatching {
+			EventBus
+				.builder()
+				.addIndex(AppEventsIndex())
+				.addIndex(EditorEventsIndex())
+				.addIndex(ProjectsApiEventsIndex())
+				.addIndex(LspApiEventsIndex())
+				.addIndex(LspJavaEventsIndex())
+				.installDefaultEventBus(true)
+			if (!EventBus.getDefault().isRegistered(crashEventSubscriber)) {
+				EventBus.getDefault().register(crashEventSubscriber)
+			}
+		}.onFailure { logger.error("EventBus init failed", it) }
+		runCatching { EditorColorScheme.setDefault(SchemeAndroidIDE.newInstance(null)) }
+			.onFailure { logger.error("EditorColorScheme init failed", it) }
+		runCatching { ReflectionUtils.bypassHiddenAPIReflectionRestrictions() }
+			.onFailure { logger.error("Hidden API reflection bypass failed", it) }
 
 		app.coroutineScope.launch(Dispatchers.IO) {
 			IThemeManager.getInstance()

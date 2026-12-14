@@ -190,10 +190,13 @@ public final class Environment {
 		if (context.getApplicationInfo().targetSdkVersion >= 29) {
 			String nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
 			if (nativeLibDir != null) {
-				JAVA = nativeExecOr(nativeLibDir, "libjava.so", JAVA);
-				BASH_SHELL = nativeExecOr(nativeLibDir, "libbash.so", BASH_SHELL);
-				LOGIN_SHELL = nativeExecOr(nativeLibDir, "liblogin.so", LOGIN_SHELL);
-				AAPT2 = nativeExecOr(nativeLibDir, "libaapt2.so", AAPT2);
+				// libms_ prefix: toolchain libs must not shadow app JNI libs
+				// (see scripts/prepare_play_jnilibs.py). Old names kept as
+				// fallback for bundles built before the prefix.
+				JAVA = nativeExecOr(nativeLibDir, "libms_java.so", nativeExecOr(nativeLibDir, "libjava.so", JAVA));
+				BASH_SHELL = nativeExecOr(nativeLibDir, "libms_bash.so", nativeExecOr(nativeLibDir, "libbash.so", BASH_SHELL));
+				LOGIN_SHELL = nativeExecOr(nativeLibDir, "libms_login.so", nativeExecOr(nativeLibDir, "liblogin.so", LOGIN_SHELL));
+				AAPT2 = nativeExecOr(nativeLibDir, "libms_aapt2.so", nativeExecOr(nativeLibDir, "libaapt2.so", AAPT2));
 			}
 		}
 

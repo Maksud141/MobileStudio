@@ -128,7 +128,10 @@ class IDEApplication :
 				// throws NoSuchMethodException and poisons IDEApplication
 				// static init for every unit test in this module.  The call
 				// is only meaningful on a real Android device anyway.
-				HiddenApiBypass.setHiddenApiExemptions("")
+				// MobileStudio: never let hidden-API bypass failure kill
+				// class init / launch on newer Android versions.
+				runCatching { HiddenApiBypass.setHiddenApiExemptions("") }
+					.onFailure { logger.warn("HiddenApiBypass failed; continuing", it) }
 
 				try {
 					if (isAtLeastR()) {
@@ -226,19 +229,23 @@ class IDEApplication :
 				.onFailure { logger.warn("Failed to warm cachedFilesDir; first read will hit disk", it) }
 		}
 
-		ensureKoinStarted()
-		IdeCommands.registerAll(this, CommandRegistry.instance, GlobalContext.get())
+		// MobileStudio: DI/command registration failure must not crash launch.
+		runCatching {
+			ensureKoinStarted()
+			IdeCommands.registerAll(this, CommandRegistry.instance, GlobalContext.get())
+		}.onFailure { logger.error("Koin/command init failed; continuing startup", it) }
 
 		coroutineScope.launch(Dispatchers.Default) {
-			// load common stuff, which doesn't depend on access to
-			// credential protected storage
-			DeviceProtectedApplicationLoader.load(instance)
+			// MobileStudio: loader failures are logged, never fatal at launch.
+			runCatching { DeviceProtectedApplicationLoader.load(instance) }
+				.onFailure { logger.error("DeviceProtected loader failed; continuing", it) }
 
 			// if we can access credential-protected storage, then initialize
 			// other components right away, otherwise wait for the user to unlock
 			// the device
 			if (isUserUnlocked) {
-				CredentialProtectedApplicationLoader.load(instance)
+				runCatching { CredentialProtectedApplicationLoader.load(instance) }
+					.onFailure { logger.error("CredentialProtected loader failed; continuing", it) }
 			} else {
 				logger.info("Device in Direct Boot Mode: postponing initialization...")
 				registerReceiver(deviceUnlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED))

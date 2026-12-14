@@ -121,7 +121,8 @@ internal object CredentialProtectedApplicationLoader :
 			// update, so re-point prefix symlinks at the current libs.
 			// No-op below targetSdk 29; idempotent.
 			GlobalScope.launch(Dispatchers.IO) {
-				Play36NativeLinker.linkNativeExecutables(app)
+				runCatching { Play36NativeLinker.linkNativeExecutables(app) }
+					.onFailure { logger.error("Play36NativeLinker failed; continuing", it) }
 			}
 
 			// refresh, not initialize: the device-protected phase already read the flags,
@@ -170,11 +171,12 @@ internal object CredentialProtectedApplicationLoader :
 				ToolsManager.init(app, null)
 			}
 		} catch (e: Throwable) {
-			// Un-claim the load on failure/cancellation so a later retry (e.g. after user
-			// unlock) can attempt initialization again instead of being stuck "loaded" with
-			// some components never actually initialized.
+			// MobileStudio: startup init failure must not crash launch.
+			// Un-claim the load so a later retry can attempt again, log it,
+			// and let the UI come up; affected features degrade instead.
 			_isLoaded.set(false)
-			throw e
+			logger.error("CredentialProtected initialization failed; continuing startup", e)
+			runCatching { Sentry.captureException(e) }
 		}
 	}
 
@@ -410,8 +412,8 @@ internal object CredentialProtectedApplicationLoader :
 					logger.error("Failed to load plugins", e)
 				}
 			}
-		} catch (e: Exception) {
-			Sentry.captureException(e)
+		} catch (e: Throwable) {
+			runCatching { Sentry.captureException(e) }
 			logger.error("Failed to initialize plugin system", e)
 		}
 	}

@@ -47,6 +47,7 @@ class CrashReportFragment : Fragment() {
 
 	companion object {
 		const val KEY_CLOSE_APP_ON_CLICK = "close_on_app_click"
+		const val KEY_TRACE = "crash_trace"
 
 		@JvmStatic
 		fun newInstance(): CrashReportFragment = newInstance(true)
@@ -85,6 +86,13 @@ class CrashReportFragment : Fragment() {
 			crashTitle.text = title
 			crashSubtitle.apply {
 				setCrashInfoText()
+				// MobileStudio: show the first trace lines so a screenshot
+				// from a tester identifies the failing component.
+				val trace = arguments?.getString(KEY_TRACE).orEmpty()
+				if (trace.isNotBlank()) {
+					text = text.toString() + "\n\n" +
+						trace.lineSequence().take(12).joinToString("\n")
+				}
 			}
 
 			closeButton.setOnClickListener {

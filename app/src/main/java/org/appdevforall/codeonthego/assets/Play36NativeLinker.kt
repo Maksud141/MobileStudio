@@ -25,7 +25,13 @@ object Play36NativeLinker {
 	private val logger = LoggerFactory.getLogger(Play36NativeLinker::class.java)
 
 	/** Returns the number of links created or repaired. */
-	fun linkNativeExecutables(context: Context): Int {
+	fun linkNativeExecutables(context: Context): Int =
+		// MobileStudio: linking is best-effort; never crash launch/setup.
+		runCatching { linkNativeExecutablesInternal(context) }
+			.onFailure { logger.error("Play36 native linking failed; continuing", it) }
+			.getOrDefault(0)
+
+	private fun linkNativeExecutablesInternal(context: Context): Int {
 		if (context.applicationInfo.targetSdkVersion < 29) return 0
 		val nativeLibDir = context.applicationInfo.nativeLibraryDir ?: return 0
 		val mapJson =
