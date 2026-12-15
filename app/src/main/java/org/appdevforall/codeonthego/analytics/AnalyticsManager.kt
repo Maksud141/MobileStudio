@@ -50,17 +50,29 @@ class AnalyticsManager : IAnalyticsManager {
 	@Volatile
 	private var consentGranted = false
 
-	private val analytics: FirebaseAnalytics by lazy {
-		Firebase.analytics.apply {
-			setAnalyticsCollectionEnabled(consentGranted)
-		}
+	// MobileStudio Play build ships without google-services.json (no data
+	// collection), so the default FirebaseApp is never initialized and
+	// Firebase.analytics throws IllegalStateException. Analytics must be a
+	// no-op then, never a crash.
+	private val analytics: FirebaseAnalytics? by lazy {
+		runCatching {
+			Firebase.analytics.apply {
+				setAnalyticsCollectionEnabled(consentGranted)
+			}
+		}.onFailure { log.warn("Analytics unavailable, continuing without it", it) }
+			.getOrNull()
+	}
+
+	private inline fun safe(block: FirebaseAnalytics.() -> Unit) {
+		runCatching { analytics?.block() }
+			.onFailure { log.warn("Dropping analytics event", it) }
 	}
 
 	private var sessionStartTime: Long = 0
 
 	override fun initialize() {
 		consentGranted = true
-		analytics.setAnalyticsCollectionEnabled(true)
+		safe { setAnalyticsCollectionEnabled(true) }
 		trackAppOpen()
 		startSession()
 	}
@@ -70,13 +82,13 @@ class AnalyticsManager : IAnalyticsManager {
 			Bundle().apply {
 				putLong("timestamp", System.currentTimeMillis())
 			}
-		analytics.logEvent("app_opened", bundle)
+		safe { logEvent("app_opened", bundle) }
 
 		val dauBundle =
 			Bundle().apply {
 				putLong("date", System.currentTimeMillis())
 			}
-		analytics.logEvent("daily_active_user", dauBundle)
+		safe { logEvent("daily_active_user", dauBundle) }
 	}
 
 	override fun startSession() {
@@ -85,7 +97,7 @@ class AnalyticsManager : IAnalyticsManager {
 			Bundle().apply {
 				putLong("timestamp", sessionStartTime)
 			}
-		analytics.logEvent("session_started", bundle)
+		safe { logEvent("session_started", bundle) }
 	}
 
 	override fun endSession() {
@@ -98,14 +110,14 @@ class AnalyticsManager : IAnalyticsManager {
 					putLong("duration_ms", sessionDuration)
 					putLong("duration_minutes", durationInMinutes)
 				}
-			analytics.logEvent("session_ended", endBundle)
+			safe { logEvent("session_ended", endBundle) }
 
 			val stickinessBundle =
 				Bundle().apply {
 					putLong("session_minutes", durationInMinutes)
 					putLong("timestamp", System.currentTimeMillis())
 				}
-			analytics.logEvent("time_spent_in_app", stickinessBundle)
+			safe { logEvent("time_spent_in_app", stickinessBundle) }
 
 			sessionStartTime = 0
 		}
@@ -117,7 +129,7 @@ class AnalyticsManager : IAnalyticsManager {
 				putLong("project_hash", projectPath.hashCode().toLong())
 				putLong("timestamp", System.currentTimeMillis())
 			}
-		analytics.logEvent("project_opened", bundle)
+		safe { logEvent("project_opened", bundle) }
 	}
 
 	override fun trackFeatureUsed(featureName: String) {
@@ -126,7 +138,7 @@ class AnalyticsManager : IAnalyticsManager {
 				putString("feature_name", featureName)
 				putLong("timestamp", System.currentTimeMillis())
 			}
-		analytics.logEvent("feature_used", bundle)
+		safe { logEvent("feature_used", bundle) }
 	}
 
 	override fun trackError(
@@ -139,14 +151,14 @@ class AnalyticsManager : IAnalyticsManager {
 				putLong("error_hash", errorMessage.hashCode().toLong())
 				putLong("timestamp", System.currentTimeMillis())
 			}
-		analytics.logEvent("app_error", bundle)
+		safe { logEvent("app_error", bundle) }
 	}
 
 	override fun setUserProperty(
 		key: String,
 		value: String,
 	) {
-		analytics.setUserProperty(key, value)
+		safe { setUserProperty(key, value) }
 	}
 
 	override fun trackScreenView(screenName: String) {
@@ -155,7 +167,7 @@ class AnalyticsManager : IAnalyticsManager {
 				putString(FirebaseAnalytics.Param.SCREEN_NAME, screenName)
 				putString(FirebaseAnalytics.Param.SCREEN_CLASS, screenName)
 			}
-		analytics.logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, bundle)
+		safe { logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, bundle) }
 	}
 
 	override fun trackMetric(metric: Metric) {
@@ -168,7 +180,7 @@ class AnalyticsManager : IAnalyticsManager {
 		// uninitialized Firebase would turn every incoming link into a crash rather than a lost
 		// event. Swallowed at this one choke point so no metric call site has to guard for itself.
 		try {
-			analytics.logEvent(metric.eventName, bundle)
+			safe { logEvent(metric.eventName, bundle) }
 		} catch (e: IllegalStateException) {
 			log.warn("Dropping metric {}: analytics unavailable.", metric.eventName, e)
 		}

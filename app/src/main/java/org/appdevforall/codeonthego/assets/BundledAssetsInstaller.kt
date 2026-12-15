@@ -36,6 +36,22 @@ import kotlin.io.path.deleteRecursively
 data object BundledAssetsInstaller : BaseAssetsInstaller() {
 	private val logger = LoggerFactory.getLogger(BundledAssetsInstaller::class.java)
 
+	// Play variant: hasBundledAssets(play)=false, so build-generated plugin
+	// zips are copied into base assets raw (plugin-artifacts.zip), while the
+	// toolchain pack carries the big archives as .br. Opening only the .br
+	// name threw FileNotFoundException -> "Missing installation files" and
+	// setup could never finish. Fall back to the raw asset when no .br exists.
+	private fun openBrotliOrRaw(
+		assets: android.content.res.AssetManager,
+		brPath: String,
+	): java.io.InputStream =
+		try {
+			BrotliInputStream(assets.open(brPath))
+		} catch (e: FileNotFoundException) {
+			logger.warn("Asset {} not found, trying raw {}", brPath, brPath.removeSuffix(".br"))
+			assets.open(brPath.removeSuffix(".br"))
+		}
+
 	// Do nothing here
 	// All assets (including bootstrap packages) will be read directly from the assets input stream
 	override suspend fun preInstall(
@@ -63,10 +79,8 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 					}
 					Files.createDirectories(destDir)
 					val assetPath = ToolsManager.getCommonAsset("$entryName.br")
-					assets.open(assetPath).use { assetStream ->
-						BrotliInputStream(assetStream).use { srcStream ->
-							AssetsInstallationHelper.extractZipToDir(srcStream, destDir)
-						}
+					openBrotliOrRaw(assets, assetPath).use { srcStream ->
+						AssetsInstallationHelper.extractZipToDir(srcStream, destDir)
 					}
 				}
 
@@ -77,23 +91,19 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 					}
 					Files.createDirectories(destDir)
 					// 1) harvested repo
-					assets.open(ToolsManager.getCommonAsset("$entryName.br")).use { assetStream ->
-						BrotliInputStream(assetStream).use { srcStream ->
-							AssetsInstallationHelper.extractZipToDir(srcStream, destDir)
-						}
+					openBrotliOrRaw(assets, ToolsManager.getCommonAsset("$entryName.br")).use { srcStream ->
+						AssetsInstallationHelper.extractZipToDir(srcStream, destDir)
 					}
 					// 2) plugin coordinate overlay -- merged (no wipe) into the same repo
-					assets.open(ToolsManager.getCommonAsset(PLUGIN_MAVEN_REPO_ZIP_BR)).use { assetStream ->
-						BrotliInputStream(assetStream).use { srcStream ->
-							AssetsInstallationHelper.extractZipToDir(srcStream, destDir)
-						}
+					openBrotliOrRaw(assets, ToolsManager.getCommonAsset(PLUGIN_MAVEN_REPO_ZIP_BR)).use { srcStream ->
+						AssetsInstallationHelper.extractZipToDir(srcStream, destDir)
 					}
 					logger.debug("Merged plugin coordinates into {}", destDir)
 				}
 
 				GRADLE_API_NAME_JAR_ZIP -> {
 					val assetPath = ToolsManager.getCommonAsset(GRADLE_API_NAME_JAR_BR)
-					BrotliInputStream(assets.open(assetPath)).use { input ->
+					openBrotliOrRaw(assets, assetPath).use { input ->
 						val destFile = Environment.GRADLE_GEN_JARS.resolve(GRADLE_API_NAME_JAR)
 						destFile.outputStream().use { output ->
 							input.copyTo(output)
@@ -103,7 +113,7 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 
 				TEMPLATE_CORE_ARCHIVE -> {
 					val assetPath = ToolsManager.getCommonAsset(TEMPLATE_CORE_ARCHIVE_BR)
-					BrotliInputStream(assets.open(assetPath)).use { input ->
+					openBrotliOrRaw(assets, assetPath).use { input ->
 						val destFile = Environment.TEMPLATES_DIR.resolve(TEMPLATE_CORE_ARCHIVE)
 						destFile.outputStream().use { output ->
 							input.copyTo(output)
@@ -141,7 +151,7 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 				}
 
 				DOCUMENTATION_DB -> {
-					BrotliInputStream(assets.open(ToolsManager.getDatabaseAsset("${DOCUMENTATION_DB}.br"))).use { input ->
+					openBrotliOrRaw(assets, ToolsManager.getDatabaseAsset("${DOCUMENTATION_DB}.br")).use { input ->
 						Environment.DOC_DB.outputStream().use { output ->
 							input.copyTo(output)
 						}
@@ -160,10 +170,8 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 					Files.createDirectories(pluginDirPath)
 
 					val assetPath = ToolsManager.getCommonAsset("$entryName.br")
-					assets.open(assetPath).use { assetStream ->
-						BrotliInputStream(assetStream).use { brotliStream ->
-							AssetsInstallationHelper.extractZipToDir(brotliStream, pluginDirPath)
-						}
+					openBrotliOrRaw(assets, assetPath).use { brotliStream ->
+						AssetsInstallationHelper.extractZipToDir(brotliStream, pluginDirPath)
 					}
 					logger.debug("Completed extracting plugin artifacts")
 				}
