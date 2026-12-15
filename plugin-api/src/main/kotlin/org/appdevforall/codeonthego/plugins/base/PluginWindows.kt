@@ -62,7 +62,7 @@ object PluginWindows {
 		if (context.findActivity() != null) {
 			return true
 		}
-		if (!Settings.canDrawOverlays(context)) {
+		if (!runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)) {
 			return false
 		}
 		dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)

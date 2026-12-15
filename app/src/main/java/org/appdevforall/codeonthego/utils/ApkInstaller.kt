@@ -159,6 +159,13 @@ object ApkInstaller {
 			return SessionLaunchResult.Failed
 		}
 
+		// Play variant: REQUEST_INSTALL_PACKAGES not declared; direct
+		// install of built APKs is unavailable until Play declaration.
+		if (!PermissionsHelper.isPermissionDeclared(context, android.Manifest.permission.REQUEST_INSTALL_PACKAGES)) {
+			log.warn("REQUEST_INSTALL_PACKAGES not declared; APK install unavailable in this build")
+			return SessionLaunchResult.Failed
+		}
+
 		log.info("Installing APK: {}", apk)
 
 		val baseIntent = Intent()

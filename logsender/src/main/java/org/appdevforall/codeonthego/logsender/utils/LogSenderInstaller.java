@@ -77,10 +77,9 @@ public class LogSenderInstaller extends ContentProvider {
 
 			// starting a background service is not allowed on Android 12+
 			// ignore the BackgroundServiceStartNotAllowedException in such cases
-			if (VERSION.SDK_INT < VERSION_CODES.S
-					|| !(e instanceof BackgroundServiceStartNotAllowedException)) {
-				throw new RuntimeException(e);
-			}
+			// Never crash the host app over log sending (e.g. Play variant
+			// without FOREGROUND_SERVICE permission).
+			android.util.Log.w("LogSenderInstaller", "Failed to start log sender service", e);
 		}
 		return true;
 	}

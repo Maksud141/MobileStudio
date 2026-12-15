@@ -58,7 +58,12 @@ public class LogSenderService extends Service {
 		Logger.debug("[LogSenderService] onCreate()");
 		super.onCreate();
 		setupNotificationChannel();
-		startForeground(NOTIFICATION_ID, buildNotification());
+		try {
+			startForeground(NOTIFICATION_ID, buildNotification());
+		} catch (Exception e) {
+			// Play variant ships without FOREGROUND_SERVICE permission.
+			Logger.warn("startForeground failed; continuing without foreground status", e);
+		}
 	}
 
 	@Override

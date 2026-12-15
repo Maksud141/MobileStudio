@@ -328,6 +328,9 @@ class PermissionsFragment :
 			}
 
 			Manifest.permission.REQUEST_INSTALL_PACKAGES -> {
+				if (!PermissionsHelper.isPermissionDeclared(requireContext(), Manifest.permission.REQUEST_INSTALL_PACKAGES)) {
+					return
+				}
 				requestSettingsTogglePermission(
 					Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
 				)
@@ -364,6 +367,9 @@ class PermissionsFragment :
 
 	private fun requestStoragePermission() {
 		if (isAtLeastR()) {
+			if (!PermissionsHelper.isPermissionDeclared(requireContext(), Manifest.permission.MANAGE_EXTERNAL_STORAGE)) {
+				return
+			}
 			requestSettingsTogglePermission(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
 			return
 		}

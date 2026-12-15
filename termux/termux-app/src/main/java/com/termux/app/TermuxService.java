@@ -211,7 +211,12 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     /** Make service run in foreground mode. */
     private void runStartForeground() {
         setupNotificationChannel();
-        startForeground(TermuxConstants.TERMUX_APP_NOTIFICATION_ID, buildNotification());
+        try {
+            startForeground(TermuxConstants.TERMUX_APP_NOTIFICATION_ID, buildNotification());
+        } catch (Exception e) {
+            // Play variant ships without FOREGROUND_SERVICE permission.
+            android.util.Log.w("TermuxService", "startForeground failed", e);
+        }
     }
 
     /** Make service leave foreground mode. */

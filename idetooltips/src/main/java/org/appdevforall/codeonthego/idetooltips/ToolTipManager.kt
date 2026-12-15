@@ -507,7 +507,7 @@ object TooltipManager {
 
 		val dialog = builder.create()
 
-		if (context !is Activity && canDrawOverlays(context)) {
+		if (context !is Activity && runCatching { canDrawOverlays(context) }.getOrDefault(false)) {
 			dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
 		}
 

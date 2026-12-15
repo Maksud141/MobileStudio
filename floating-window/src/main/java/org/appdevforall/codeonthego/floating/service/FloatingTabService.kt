@@ -46,7 +46,12 @@ class FloatingTabService : Service() {
 
 	override fun onCreate() {
 		super.onCreate()
-		startForeground(NOTIFICATION_ID, buildNotification())
+		// Play variant ships without FOREGROUND_SERVICE permission.
+		try {
+			startForeground(NOTIFICATION_ID, buildNotification())
+		} catch (e: Exception) {
+			log.warn("startForeground failed; continuing without foreground status", e)
+		}
 		collectJob =
 			scope.launch {
 				DockingManager.windows.collect { tabs ->
@@ -151,10 +156,14 @@ class FloatingTabService : Service() {
 
 		/** Start (or no-op if already running) the foreground service that hosts floating windows. */
 		fun ensureRunning(context: Context) {
-			ContextCompat.startForegroundService(
+			try {
+				ContextCompat.startForegroundService(
 				context,
-				Intent(context, FloatingTabService::class.java),
-			)
+					Intent(context, FloatingTabService::class.java),
+				)
+			} catch (e: Exception) {
+				log.warn("Failed to start FloatingTabService", e)
+			}
 		}
 	}
 }

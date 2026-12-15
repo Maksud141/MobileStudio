@@ -130,7 +130,7 @@ class DebugOverlayManager private constructor(
 
 		val ctx = binding.root.context
 
-		if (!Settings.canDrawOverlays(ctx)) {
+		if (!PermissionsHelper.canDrawOverlays(ctx)) {
 			logger.warn("Overlay permission denied. Skipping debugger overlay window.")
 
 			val state = PermissionsHelper.getOverlayPermissionState(ctx)

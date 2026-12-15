@@ -24,9 +24,46 @@ object PermissionsHelper {
 		UNSUPPORTED,
 	}
 
-	fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
+	/**
+	 * True only if [permission] is actually declared in the installed manifest.
+	 * The Play variant strips restricted permissions (REQUEST_INSTALL_PACKAGES,
+	 * MANAGE_EXTERNAL_STORAGE, SYSTEM_ALERT_WINDOW, ...) for Play policy, and
+	 * several platform APIs throw SecurityException when called without the
+	 * declaration (e.g. PackageManager.canRequestPackageInstalls). Every such
+	 * call site must check this first and degrade gracefully.
+	 */
+	fun isPermissionDeclared(
+		context: Context,
+		permission: String,
+	): Boolean =
+		try {
+			val info =
+				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+					context.packageManager.getPackageInfo(
+						context.packageName,
+						PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
+					)
+				} else {
+					@Suppress("DEPRECATION")
+					context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+				}
+			info.requestedPermissions?.contains(permission) == true
+		} catch (_: Exception) {
+			false
+		}
+
+	fun canDrawOverlays(context: Context): Boolean =
+		isPermissionDeclared(context, Manifest.permission.SYSTEM_ALERT_WINDOW) &&
+			try {
+				Settings.canDrawOverlays(context)
+			} catch (_: SecurityException) {
+				false
+			}
 
 	fun getOverlayPermissionState(context: Context): OverlayPermissionState {
+		if (!isPermissionDeclared(context, Manifest.permission.SYSTEM_ALERT_WINDOW)) {
+			return OverlayPermissionState.UNSUPPORTED
+		}
 		if (canDrawOverlays(context)) {
 			return OverlayPermissionState.GRANTED
 		}
@@ -74,6 +111,7 @@ object PermissionsHelper {
 				R.string.permission_title_storage,
 				R.string.permission_desc_storage,
 				isStoragePermissionGranted(context),
+				isOptional = !isPermissionDeclared(context, Manifest.permission.MANAGE_EXTERNAL_STORAGE),
 			),
 		)
 
@@ -83,6 +121,7 @@ object PermissionsHelper {
 				R.string.permission_title_install_packages,
 				R.string.permission_desc_install_packages,
 				canRequestPackageInstalls(context),
+				isOptional = !isPermissionDeclared(context, Manifest.permission.REQUEST_INSTALL_PACKAGES),
 			),
 		)
 
@@ -92,7 +131,7 @@ object PermissionsHelper {
 				R.string.permission_title_overlay_window,
 				if (isOverlaySupported) R.string.permission_desc_overlay_window else R.string.permission_overlay_unsupported_hint,
 				overlayState == OverlayPermissionState.GRANTED,
-				isOptional = !isOverlaySupported,
+				isOptional = !isOverlaySupported || !isPermissionDeclared(context, Manifest.permission.SYSTEM_ALERT_WINDOW),
 				isSupportedOnDevice = isOverlaySupported,
 			),
 		)
@@ -107,7 +146,16 @@ object PermissionsHelper {
 
 	fun isStoragePermissionGranted(context: Context): Boolean {
 		if (isAtLeastR()) {
-			return Environment.isExternalStorageManager()
+			// Play variant: MANAGE_EXTERNAL_STORAGE not declared; scoped
+			// storage applies and onboarding must not block on it.
+			if (!isPermissionDeclared(context, Manifest.permission.MANAGE_EXTERNAL_STORAGE)) {
+				return true
+			}
+			return try {
+				Environment.isExternalStorageManager()
+			} catch (_: SecurityException) {
+				false
+			}
 		}
 
 		return checkSelfPermission(
@@ -120,7 +168,13 @@ object PermissionsHelper {
 			)
 	}
 
-	fun canRequestPackageInstalls(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+	fun canRequestPackageInstalls(context: Context): Boolean =
+		isPermissionDeclared(context, Manifest.permission.REQUEST_INSTALL_PACKAGES) &&
+			try {
+				context.packageManager.canRequestPackageInstalls()
+			} catch (_: SecurityException) {
+				false
+			}
 
 	fun isPermissionGranted(
 		context: Context,
@@ -128,7 +182,7 @@ object PermissionsHelper {
 	): Boolean =
 		when (permission) {
 			Manifest.permission_group.STORAGE -> isStoragePermissionGranted(context)
-			Manifest.permission.REQUEST_INSTALL_PACKAGES -> context.packageManager.canRequestPackageInstalls()
+			Manifest.permission.REQUEST_INSTALL_PACKAGES -> canRequestPackageInstalls(context)
 			Manifest.permission.SYSTEM_ALERT_WINDOW -> canDrawOverlays(context)
 			else -> checkSelfPermission(context, permission)
 		}
