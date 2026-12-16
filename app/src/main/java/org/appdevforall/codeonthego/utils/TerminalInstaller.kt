@@ -38,11 +38,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.zip.ZipFile
 import org.slf4j.LoggerFactory
+import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.InputStreamReader
+import java.io.OutputStream
 import java.nio.channels.SeekableByteChannel
 
 /**
@@ -62,6 +65,101 @@ import java.nio.channels.SeekableByteChannel
  */
 object TerminalInstaller {
 	private val logger = LoggerFactory.getLogger(TerminalInstaller::class.java)
+
+	// The prebuilt bootstrap.zip was compiled for the upstream applicationId
+	// (org.appdevforall.codeonthego): ELF RPATHs, script shebangs, config
+	// files and SYMLINKS.txt all hardcode /data/data/<upstream>/files/usr.
+	// MobileStudio's applicationId is com.maksud.mobilestudio, so without
+	// relocation the second-stage script's interpreter does not exist and
+	// setup dies with "Unable to install bootstrap: null". Rewrite the old
+	// prefix to ours while extracting. For ELF/large files the replacement
+	// is padded with extra slashes to the exact same byte length, so no
+	// offsets inside binaries shift; "//" in a path resolves identically.
+	private const val OLD_PACKAGE_NAME = "org.appdevforall.codeonthego"
+	private const val OLD_PREFIX_PATH = "/data/data/$OLD_PACKAGE_NAME"
+	private val NEW_PREFIX_PATH = "/data/data/${TermuxConstants.TERMUX_PACKAGE_NAME}"
+	private val NEW_PREFIX_PATH_PADDED =
+		NEW_PREFIX_PATH + "/".repeat(OLD_PREFIX_PATH.length - NEW_PREFIX_PATH.length)
+
+	private fun extractEntryRelocated(
+		input: InputStream,
+		output: OutputStream,
+		entrySize: Long,
+	) {
+		val buffered = BufferedInputStream(input, 64 * 1024)
+		buffered.mark(4)
+		val magic = ByteArray(4)
+		val magicRead = buffered.read(magic)
+		buffered.reset()
+		val isElf =
+			magicRead == 4 && magic[0] == 0x7f.toByte() && magic[1] == 'E'.code.toByte() &&
+				magic[2] == 'L'.code.toByte() && magic[3] == 'F'.code.toByte()
+		if (isElf || entrySize > 16 * 1024 * 1024) {
+			streamReplaceSameLength(
+				buffered,
+				output,
+				OLD_PREFIX_PATH.toByteArray(Charsets.US_ASCII),
+				NEW_PREFIX_PATH_PADDED.toByteArray(Charsets.US_ASCII),
+			)
+		} else {
+			// ISO-8859-1 round-trips arbitrary bytes 1:1, so binary entries
+			// survive untouched apart from the intended replacements.
+			val text = String(buffered.readBytes(), Charsets.ISO_8859_1)
+			val relocated =
+				text
+					.replace(OLD_PREFIX_PATH, NEW_PREFIX_PATH)
+					.replace(OLD_PACKAGE_NAME, TermuxConstants.TERMUX_PACKAGE_NAME)
+			output.write(relocated.toByteArray(Charsets.ISO_8859_1))
+		}
+	}
+
+	private fun streamReplaceSameLength(
+		input: InputStream,
+		output: OutputStream,
+		pattern: ByteArray,
+		replacement: ByteArray,
+	) {
+		require(pattern.size == replacement.size)
+		val keep = 2 * (pattern.size - 1)
+		var carry = ByteArray(0)
+		val chunk = ByteArray(64 * 1024)
+		while (true) {
+			val read = input.read(chunk)
+			if (read == -1) break
+			var data = carry + chunk.copyOf(read)
+			replaceAllInPlace(data, pattern, replacement)
+			if (data.size > keep) {
+				output.write(data, 0, data.size - keep)
+				data = data.copyOfRange(data.size - keep, data.size)
+			}
+			carry = data
+		}
+		replaceAllInPlace(carry, pattern, replacement)
+		output.write(carry)
+	}
+
+	private fun replaceAllInPlace(
+		data: ByteArray,
+		pattern: ByteArray,
+		replacement: ByteArray,
+	) {
+		var i = 0
+		while (i <= data.size - pattern.size) {
+			var matches = true
+			for (j in pattern.indices) {
+				if (data[i + j] != pattern[j]) {
+					matches = false
+					break
+				}
+			}
+			if (matches) {
+				replacement.copyInto(data, i)
+				i += pattern.size
+			} else {
+				i++
+			}
+		}
+	}
 
 	private val executableDirs =
 		arrayOf(
@@ -304,7 +402,7 @@ object TerminalInstaller {
 								throw RuntimeException("Malformed symlink line: $line")
 							}
 
-							val oldPath = parts[0]
+							val oldPath = parts[0].replace(OLD_PREFIX_PATH, NEW_PREFIX_PATH)
 							val newPath =
 								buildString {
 									append(TermuxConstants.TERMUX_STAGING_PREFIX_DIR_PATH)
@@ -341,15 +439,7 @@ object TerminalInstaller {
 
 						if (!isDirectory) {
 							FileOutputStream(targetFile).use { outStream ->
-								var readBytes: Int
-								while ((
-										entryStream
-											.read(buffer)
-											.also { len -> readBytes = len }
-									) != -1
-								) {
-									outStream.write(buffer, 0, readBytes)
-								}
+								extractEntryRelocated(entryStream, outStream, entry.size)
 							}
 
 							if (executableDirs.any { dir -> zipEntryName.startsWith(dir) } ||
@@ -426,9 +516,34 @@ object TerminalInstaller {
 					FileUtils.deleteFile("termux prefix directory", TERMUX_PREFIX_DIR_PATH, true)
 				logger.error("Failed to run Termux second-stage command: {}", executionCommand)
 				logger.error("Failed to run Termux second-stage command: {}", error)
+				// `error` here is only the cleanup-delete result (null on
+				// success); reporting it produced "Unable to install
+				// bootstrap: null" and hid the real failure. Surface the
+				// second-stage exit code and output instead.
+				val resultData = executionCommand.resultData
+				val detail =
+					buildString {
+						append("Bootstrap second stage failed (exit code ")
+						append(resultData.exitCode)
+						append(").")
+						val stderr = resultData.stderr.toString().trim()
+						if (stderr.isNotEmpty()) {
+							append("\n\n")
+							append(stderr.takeLast(2000))
+						}
+						val stdout = resultData.stdout.toString().trim()
+						if (stdout.isNotEmpty()) {
+							append("\n\n")
+							append(stdout.takeLast(1000))
+						}
+						if (error != null) {
+							append("\n\n")
+							append(Error.getErrorMarkdownString(error))
+						}
+					}
 				return InstallResult.Error.Interactive(
 					title = context.getString(R.string.bootstrap_error_title),
-					message = Error.getErrorMarkdownString(error),
+					message = detail,
 				)
 			}
 		}
