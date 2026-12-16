@@ -18,6 +18,7 @@ public class ShellUtils {
 
     /** Get process id of {@link Process}. */
     public static int getPid(Process p) {
+        if (p == null) return -1;
         try {
             Field f = p.getClass().getDeclaredField("pid");
             f.setAccessible(true);

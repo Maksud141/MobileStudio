@@ -105,7 +105,21 @@ object AssetsInstallationHelper {
 					} else if (isMissingAsset) {
 						context.getString(R.string.err_missing_or_corrupt_assets, context.getString(R.string.app_name))
 					} else {
-						e.message ?: context.getString(R.string.error_installation_failed)
+						// Include the exception type (and root cause) so a
+						// screenshot of the error names the failure instead
+						// of a bare, context-free message.
+						buildString {
+							append(e.javaClass.simpleName)
+							append(": ")
+							append(e.message ?: context.getString(R.string.error_installation_failed))
+							val rootCause = generateSequence(e) { it.cause }.last()
+							if (rootCause !== e) {
+								append("\nCaused by ")
+								append(rootCause.javaClass.simpleName)
+								append(": ")
+								append(rootCause.message)
+							}
+						}
 					}
 				logger.error("Failed to install assets", e)
 				onProgress(Progress(msg))

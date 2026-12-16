@@ -37,6 +37,7 @@ import com.termux.shared.termux.shell.command.environment.TermuxShellEnvironment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.zip.ZipFile
+import org.appdevforall.codeonthego.assets.Play36NativeLinker
 import org.slf4j.LoggerFactory
 import java.io.BufferedInputStream
 import java.io.BufferedReader
@@ -469,6 +470,15 @@ object TerminalInstaller {
 			throw RuntimeException("Moving termux prefix staging to prefix directory failed")
 		}
 
+		// MobileStudio Play36: at targetSdk 29+ the extracted usr/bin/bash
+		// cannot exec from writable storage (W^X), so the second stage
+		// below would die before it starts. Link prefix executables to
+		// their nativeLibraryDir copies NOW, before running it; the
+		// post-install linking in AssetsInstallationHelper runs too late
+		// (and never runs at all if this entry throws). Idempotent.
+		runCatching { Play36NativeLinker.linkNativeExecutables(context) }
+			.onFailure { logger.error("Pre-second-stage native linking failed", it) }
+
 		// Run Termux bootstrap second stage.
 		val termuxBootstrapSecondStageFile =
 			"$TERMUX_PREFIX_DIR_PATH/etc/termux/termux-bootstrap/second-stage/termux-bootstrap-second-stage.sh"
@@ -500,21 +510,33 @@ object TerminalInstaller {
 			executionCommand.commandLabel = "Termux Bootstrap Second Stage Command"
 			executionCommand.backgroundCustomLogLevel = Logger.LOG_LEVEL_NORMAL
 
+			var shellFailure: Throwable? = null
 			val shell =
-				AppShell.execute(
-					context,
-					executionCommand,
-					null,
-					TermuxShellEnvironment(),
-					hashMapOf(),
-					true,
-				)
+				try {
+					AppShell.execute(
+						context,
+						executionCommand,
+						null,
+						TermuxShellEnvironment(),
+						hashMapOf(),
+						true,
+					)
+				} catch (t: Throwable) {
+					// Never let a shell-layer throw escape as a bare,
+					// context-free message ("...getClass() on a null object
+					// reference" told MD and us nothing). Surface it below
+					// with the second-stage context attached.
+					shellFailure = t
+					null
+				}
 
 			if (shell == null || !executionCommand.isSuccessful || executionCommand.resultData.exitCode != 0) {
 				// Delete prefix directory as otherwise when app is restarted, the broken prefix directory would be used and logged into.
 				error =
 					FileUtils.deleteFile("termux prefix directory", TERMUX_PREFIX_DIR_PATH, true)
-				logger.error("Failed to run Termux second-stage command: {}", executionCommand)
+				runCatching {
+					logger.error("Failed to run Termux second-stage command: {}", executionCommand)
+				}
 				logger.error("Failed to run Termux second-stage command: {}", error)
 				// `error` here is only the cleanup-delete result (null on
 				// success); reporting it produced "Unable to install
@@ -526,6 +548,19 @@ object TerminalInstaller {
 						append("Bootstrap second stage failed (exit code ")
 						append(resultData.exitCode)
 						append(").")
+						shellFailure?.let { failure ->
+							append("\n\n")
+							append(failure.javaClass.simpleName)
+							append(": ")
+							append(failure.message)
+						}
+						resultData.errorsList
+							.mapNotNull { it.message }
+							.filter { it.isNotBlank() }
+							.forEach { message ->
+								append("\n\n")
+								append(message)
+							}
 						val stderr = resultData.stderr.toString().trim()
 						if (stderr.isNotEmpty()) {
 							append("\n\n")

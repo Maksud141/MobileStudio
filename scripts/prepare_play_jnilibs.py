@@ -77,6 +77,23 @@ def base_lib_name(path: str) -> str:
     return "libms_" + stem + ".so"
 
 
+# The prebuilt bootstrap/toolchain ELF files were compiled for the upstream
+# applicationId (org.appdevforall.codeonthego): RPATHs and embedded prefix
+# paths hardcode /data/data/<upstream>/files/usr. MobileStudio's
+# applicationId is com.maksud.mobilestudio, so an unrelocated jniLibs copy
+# (e.g. libms_bash.so) cannot find its libraries at runtime and the
+# bootstrap second stage dies. Rewrite the old prefix to ours, padded with
+# extra slashes to the exact same byte length so no ELF offsets shift;
+# "//" in a path resolves identically. Mirrors TerminalInstaller.
+OLD_PREFIX = b"/data/data/org.appdevforall.codeonthego"
+NEW_PREFIX = b"/data/data/com.maksud.mobilestudio"
+NEW_PREFIX_PADDED = NEW_PREFIX + b"/" * (len(OLD_PREFIX) - len(NEW_PREFIX))
+
+
+def relocate_elf(data: bytes) -> bytes:
+    return data.replace(OLD_PREFIX, NEW_PREFIX_PADDED)
+
+
 def iter_members(zf: zipfile.ZipFile):
     for info in zf.infolist():
         if info.is_dir():
@@ -128,6 +145,7 @@ def main() -> int:
         for entry, data in iter_members(zipfile.ZipFile(io.BytesIO(raw))):
             if not is_arm64_elf(data):
                 continue
+            data = relocate_elf(data)
             digest = hashlib.sha256(data).hexdigest()
             if digest not in by_hash:
                 name = base_lib_name(entry)
