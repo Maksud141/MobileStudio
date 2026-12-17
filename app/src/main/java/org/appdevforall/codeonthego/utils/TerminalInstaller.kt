@@ -37,6 +37,7 @@ import com.termux.shared.termux.shell.command.environment.TermuxShellEnvironment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.zip.ZipFile
+import org.appdevforall.codeonthego.assets.AssetsInstallationHelper
 import org.appdevforall.codeonthego.assets.Play36NativeLinker
 import org.slf4j.LoggerFactory
 import java.io.BufferedInputStream
@@ -427,6 +428,13 @@ object TerminalInstaller {
 
 						val targetFile =
 							File(TermuxConstants.TERMUX_STAGING_PREFIX_DIR_PATH, zipEntryName)
+						// Containment: a hostile/corrupt bootstrap entry must
+						// not write outside the staging prefix.
+						val stagingCanonical =
+							File(TermuxConstants.TERMUX_STAGING_PREFIX_DIR_PATH).canonicalPath
+						if (!targetFile.canonicalPath.startsWith(stagingCanonical + File.separator)) {
+							throw RuntimeException("Bootstrap entry escapes staging dir: $zipEntryName")
+						}
 						val isDirectory = entry.isDirectory
 
 						error =
@@ -461,6 +469,19 @@ object TerminalInstaller {
 
 		for ((first, second) in symlinks) {
 			onProgress(ProgressType.Linking(first, second))
+			// Idempotent: a duplicate SYMLINKS.txt entry or debris from a
+			// partial run must not abort with EEXIST. Unlink whatever sits
+			// there (never follow it) before linking.
+			val secondPath = java.nio.file.Paths.get(second)
+			if (java.nio.file.Files.isDirectory(
+					secondPath,
+					java.nio.file.LinkOption.NOFOLLOW_LINKS,
+				)
+			) {
+				AssetsInstallationHelper.deleteTreeWithoutFollowingLinks(secondPath)
+			} else {
+				java.nio.file.Files.deleteIfExists(secondPath)
+			}
 			Os.symlink(first, second)
 		}
 
@@ -476,7 +497,7 @@ object TerminalInstaller {
 		// their nativeLibraryDir copies NOW, before running it; the
 		// post-install linking in AssetsInstallationHelper runs too late
 		// (and never runs at all if this entry throws). Idempotent.
-		runCatching { Play36NativeLinker.linkNativeExecutables(context) }
+		runCatching { Play36NativeLinker.linkNativeExecutables(context, targetPrefix = "usr/") }
 			.onFailure { logger.error("Pre-second-stage native linking failed", it) }
 
 		// Run Termux bootstrap second stage.

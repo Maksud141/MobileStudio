@@ -31,7 +31,6 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.deleteRecursively
 
 data object BundledAssetsInstaller : BaseAssetsInstaller() {
 	private val logger = LoggerFactory.getLogger(BundledAssetsInstaller::class.java)
@@ -74,9 +73,7 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 				ANDROID_SDK_ZIP,
 				-> {
 					val destDir = destinationDirForArchiveEntry(entryName).toPath()
-					if (Files.exists(destDir)) {
-						destDir.deleteRecursively()
-					}
+					AssetsInstallationHelper.deleteTreeWithoutFollowingLinks(destDir)
 					Files.createDirectories(destDir)
 					val assetPath = ToolsManager.getCommonAsset("$entryName.br")
 					openBrotliOrRaw(assets, assetPath).use { srcStream ->
@@ -86,9 +83,7 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 
 				LOCAL_MAVEN_REPO_ARCHIVE_ZIP_NAME -> {
 					val destDir = destinationDirForArchiveEntry(entryName).toPath()
-					if (Files.exists(destDir)) {
-						destDir.deleteRecursively()
-					}
+					AssetsInstallationHelper.deleteTreeWithoutFollowingLinks(destDir)
 					Files.createDirectories(destDir)
 					// 1) harvested repo
 					openBrotliOrRaw(assets, ToolsManager.getCommonAsset("$entryName.br")).use { srcStream ->
@@ -105,9 +100,7 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 					val assetPath = ToolsManager.getCommonAsset(GRADLE_API_NAME_JAR_BR)
 					openBrotliOrRaw(assets, assetPath).use { input ->
 						val destFile = Environment.GRADLE_GEN_JARS.resolve(GRADLE_API_NAME_JAR)
-						destFile.outputStream().use { output ->
-							input.copyTo(output)
-						}
+						AssetsInstallationHelper.writeFileReplacingSymlink(destFile, input)
 					}
 				}
 
@@ -115,9 +108,7 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 					val assetPath = ToolsManager.getCommonAsset(TEMPLATE_CORE_ARCHIVE_BR)
 					openBrotliOrRaw(assets, assetPath).use { input ->
 						val destFile = Environment.TEMPLATES_DIR.resolve(TEMPLATE_CORE_ARCHIVE)
-						destFile.outputStream().use { output ->
-							input.copyTo(output)
-						}
+						AssetsInstallationHelper.writeFileReplacingSymlink(destFile, input)
 					}
 				}
 
@@ -152,9 +143,7 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 
 				DOCUMENTATION_DB -> {
 					openBrotliOrRaw(assets, ToolsManager.getDatabaseAsset("${DOCUMENTATION_DB}.br")).use { input ->
-						Environment.DOC_DB.outputStream().use { output ->
-							input.copyTo(output)
-						}
+						AssetsInstallationHelper.writeFileReplacingSymlink(Environment.DOC_DB, input)
 					}
 				}
 
@@ -164,9 +153,7 @@ data object BundledAssetsInstaller : BaseAssetsInstaller() {
 						Environment.PLUGIN_API_JAR.parentFile
 							?: throw IllegalStateException("Plugin API parent directory is null")
 					val pluginDirPath = pluginDir.toPath().toAbsolutePath().normalize()
-					if (Files.exists(pluginDirPath)) {
-						pluginDirPath.deleteRecursively()
-					}
+					AssetsInstallationHelper.deleteTreeWithoutFollowingLinks(pluginDirPath)
 					Files.createDirectories(pluginDirPath)
 
 					val assetPath = ToolsManager.getCommonAsset("$entryName.br")

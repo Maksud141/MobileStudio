@@ -26,7 +26,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipFile
 import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.deleteRecursively
 import kotlin.system.measureTimeMillis
 
 data object SplitAssetsInstaller : BaseAssetsInstaller() {
@@ -66,9 +65,7 @@ data object SplitAssetsInstaller : BaseAssetsInstaller() {
 							GRADLE_API_NAME_JAR_ZIP,
 							-> {
 								val destDir = destinationDirForArchiveEntry(entry.name).toPath()
-								if (Files.exists(destDir)) {
-									destDir.deleteRecursively()
-								}
+								AssetsInstallationHelper.deleteTreeWithoutFollowingLinks(destDir)
 								Files.createDirectories(destDir)
 								logger.debug("Extracting '{}' to dir: {}", entry.name, destDir)
 								AssetsInstallationHelper.extractZipToDir(zipInput, destDir)
@@ -77,9 +74,7 @@ data object SplitAssetsInstaller : BaseAssetsInstaller() {
 
 							LOCAL_MAVEN_REPO_ARCHIVE_ZIP_NAME -> {
 								val destDir = destinationDirForArchiveEntry(entry.name).toPath()
-								if (Files.exists(destDir)) {
-									destDir.deleteRecursively()
-								}
+								AssetsInstallationHelper.deleteTreeWithoutFollowingLinks(destDir)
 								Files.createDirectories(destDir)
 								// 1) harvested repo
 								AssetsInstallationHelper.extractZipToDir(zipInput, destDir)
@@ -98,9 +93,7 @@ data object SplitAssetsInstaller : BaseAssetsInstaller() {
 
 							TEMPLATE_CORE_ARCHIVE -> {
 								val coreCgt = Environment.TEMPLATES_DIR.resolve(TEMPLATE_CORE_ARCHIVE)
-								coreCgt.outputStream().use { output ->
-									zipInput.copyTo(output)
-								}
+								AssetsInstallationHelper.writeFileReplacingSymlink(coreCgt, zipInput)
 							}
 
 							AssetsInstallationHelper.BOOTSTRAP_ENTRY_NAME -> {
@@ -151,9 +144,7 @@ data object SplitAssetsInstaller : BaseAssetsInstaller() {
 								} else {
 									zipInput
 								}.use { stream ->
-									Environment.DOC_DB.outputStream().use { output ->
-										stream.copyTo(output)
-									}
+									AssetsInstallationHelper.writeFileReplacingSymlink(Environment.DOC_DB, stream)
 								}
 								logger.debug("Completed extracting '{}' to {}", DOCUMENTATION_DB, Environment.DOC_DB)
 							}
@@ -164,9 +155,7 @@ data object SplitAssetsInstaller : BaseAssetsInstaller() {
 									Environment.PLUGIN_API_JAR.parentFile
 										?: throw IllegalStateException("Plugin API parent directory is null")
 								val pluginDirPath = pluginDir.toPath().toAbsolutePath().normalize()
-								if (Files.exists(pluginDirPath)) {
-									pluginDirPath.deleteRecursively()
-								}
+								AssetsInstallationHelper.deleteTreeWithoutFollowingLinks(pluginDirPath)
 								Files.createDirectories(pluginDirPath)
 
 								AssetsInstallationHelper.extractZipToDir(zipInput, pluginDirPath)

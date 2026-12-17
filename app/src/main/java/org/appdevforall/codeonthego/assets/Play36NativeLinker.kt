@@ -24,14 +24,29 @@ object Play36NativeLinker {
 	private const val MAP_ASSET = "play36-native-map.json"
 	private val logger = LoggerFactory.getLogger(Play36NativeLinker::class.java)
 
-	/** Returns the number of links created or repaired. */
-	fun linkNativeExecutables(context: Context): Int =
+	/**
+	 * Returns the number of links created or repaired.
+	 *
+	 * [targetPrefix] restricts linking to map targets under that prefix. The
+	 * pre-second-stage call from TerminalInstaller MUST pass "usr/": the other
+	 * installer jobs (SDK, Gradle) extract in parallel, and linking their
+	 * targets (e.g. home/android-sdk/build-tools/36.0.0/aapt) mid-extraction
+	 * races the extractor -- fix 5 died exactly there. The full, unscoped
+	 * pass runs after all installer jobs join.
+	 */
+	fun linkNativeExecutables(
+		context: Context,
+		targetPrefix: String? = null,
+	): Int =
 		// MobileStudio: linking is best-effort; never crash launch/setup.
-		runCatching { linkNativeExecutablesInternal(context) }
+		runCatching { linkNativeExecutablesInternal(context, targetPrefix) }
 			.onFailure { logger.error("Play36 native linking failed; continuing", it) }
 			.getOrDefault(0)
 
-	private fun linkNativeExecutablesInternal(context: Context): Int {
+	private fun linkNativeExecutablesInternal(
+		context: Context,
+		targetPrefix: String?,
+	): Int {
 		if (context.applicationInfo.targetSdkVersion < 29) return 0
 		val nativeLibDir = context.applicationInfo.nativeLibraryDir ?: return 0
 		val mapJson =
@@ -51,6 +66,7 @@ object Play36NativeLinker {
 			val target = entry.optString("target")
 			val lib = entry.optString("lib")
 			if (target.isEmpty() || lib.isEmpty()) continue
+			if (targetPrefix != null && !target.startsWith(targetPrefix)) continue
 			val libFile = File(nativeLibDir, lib)
 			if (!libFile.isFile) {
 				missingLib++
@@ -66,7 +82,11 @@ object Play36NativeLinker {
 			}
 			runCatching {
 				linkFile.parentFile?.mkdirs()
-				Files.deleteIfExists(linkPath)
+				if (Files.isDirectory(linkPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+					AssetsInstallationHelper.deleteTreeWithoutFollowingLinks(linkPath)
+				} else {
+					Files.deleteIfExists(linkPath)
+				}
 				Files.createSymbolicLink(linkPath, desired)
 				linked++
 			}.onFailure { logger.warn("Play36: cannot link {} -> {}", target, lib, it) }

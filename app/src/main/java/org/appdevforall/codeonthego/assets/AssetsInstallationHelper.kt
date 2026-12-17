@@ -29,6 +29,9 @@ import org.slf4j.LoggerFactory
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.file.FileVisitResult
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -41,7 +44,6 @@ import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.deleteRecursively
 import kotlin.math.pow
 
 typealias AssetsInstallerProgressConsumer = (AssetsInstallationHelper.Progress) -> Unit
@@ -269,7 +271,7 @@ object AssetsInstallationHelper {
 					if (e is CancellationException) throw e
 					logger.warn("postInstall failed", e)
 				}
-			runCatching { stagingDir.deleteRecursively() }
+			runCatching { deleteTreeWithoutFollowingLinks(stagingDir) }
 				.onFailure { e -> logger.warn("Failed to delete staging directory {}", stagingDir, e) }
 		}
 	}
@@ -295,13 +297,17 @@ object AssetsInstallationHelper {
 	 * installation and bought nothing (48.0s without it, 51.4s with), so every path is re-verified
 	 * against the filesystem rather than trusting an ancestor proven earlier.
 	 *
-	 * What stays local is the policy: this refuses to write through *any* existing symlink at an
-	 * entry's target -- in-base, dangling, or pointing outside destDir -- and says so. An installer
-	 * directory reused across runs is the case that matters, and unlike unzipping a user's project
-	 * there is no legitimate reason for a symlink to be there. The three failure messages are kept
-	 * distinct on purpose: an escaping entry is a hostile archive, a symlink at the target is this
-	 * policy, and unverifiable containment is a filesystem problem -- a 1.8 GB install that dies
-	 * 9,000 entries in should name the real cause (ADFA-5257 review).
+	 * MobileStudio fix 6: a pre-existing symlink *at an entry's own target* is unlinked (never
+	 * followed) and replaced by the extracted file/dir, instead of aborting the whole install.
+	 * The installer owns these directories and re-runs over its own partial output: the Play36
+	 * native linker legitimately replaces extracted executables (e.g. SDK build-tools/aapt) with
+	 * symlinks into nativeLibraryDir, so a retry/update that re-extracts over them must recover,
+	 * not die with "Refusing to extract over an existing symlink". Unlinking the link itself is
+	 * the safe operation -- the link target (inside, outside, or dangling) is never written
+	 * through. A symlink in a *parent* component that escapes destDir is still refused by the
+	 * resolver; an in-base parent symlink/file left by a partial install is replaced with a real
+	 * directory. Escaping entries and unverifiable containment still abort, with distinct
+	 * messages.
 	 */
 	@WorkerThread
 	internal fun extractZipToDir(
@@ -319,6 +325,13 @@ object AssetsInstallationHelper {
 				return@useEntriesEach
 			}
 
+			// Unlink a pre-existing symlink at the entry's own target BEFORE the
+			// resolver judges the path: a dangling or outside-pointing link would
+			// otherwise be rejected, even though replacing the link itself is
+			// exactly what a re-install over our own partial output needs. The
+			// lexical guard keeps this from ever touching a path outside destDir.
+			unlinkSymlinkAtTarget(destDir, entry.name)
+
 			val destFile =
 				when (val resolution = contained.resolve(entry.name)) {
 					is Resolution.Contained -> {
@@ -326,16 +339,8 @@ object AssetsInstallationHelper {
 					}
 
 					is Resolution.Rejected -> {
-						// A pre-existing symlink at the entry's own target -- dangling, or leading
-						// outside destDir -- is this caller's refusal policy at work, not a
-						// zip-slip attempt; report it as such.
-						val overSymlink = resolution.lexicalTarget?.let { Files.isSymbolicLink(it) } == true
 						throw IllegalStateException(
-							if (overSymlink) {
-								"Refusing to extract over an existing symlink: ${entry.name}"
-							} else {
-								"Zip entry escapes the target dir: ${entry.name}"
-							},
+							"Zip entry escapes the target dir: ${entry.name}",
 						)
 					}
 
@@ -347,16 +352,25 @@ object AssetsInstallationHelper {
 					}
 				}
 
-			// Policy, not containment: the resolver allows a symlink whose target is still inside
-			// destDir, and this caller does not.
+			// A link could have appeared since the pre-unlink above (parallel
+			// installer jobs); unlink again rather than write through it.
 			if (Files.isSymbolicLink(destFile)) {
-				throw IllegalStateException("Refusing to extract over an existing symlink: ${entry.name}")
+				Files.delete(destFile)
 			}
 
 			if (entry.isDirectory) {
-				Files.createDirectories(destFile)
+				// A regular file where a directory belongs is partial-install
+				// debris; replace it instead of failing createDirectories.
+				if (Files.exists(destFile, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(destFile)) {
+					Files.delete(destFile)
+				}
+				ensureRealDirectories(destDir, destFile)
 			} else {
-				Files.createDirectories(destFile.parent)
+				// A directory where a file belongs is likewise debris.
+				if (Files.isDirectory(destFile, LinkOption.NOFOLLOW_LINKS)) {
+					deleteTreeWithoutFollowingLinks(destFile)
+				}
+				destFile.parent?.let { ensureRealDirectories(destDir, it) }
 				// NOFOLLOW_LINKS: the isSymbolicLink check above is a stat, and this is a separate
 				// open, so a link appearing in between would be followed. O_NOFOLLOW makes the
 				// refusal part of the open. Parent directories are still followed -- that needs
@@ -373,6 +387,126 @@ object AssetsInstallationHelper {
 					}
 			}
 		}
+	}
+
+
+	/**
+	 * If [entryName] lexically names a path strictly inside [destDir] and a
+	 * symlink sits exactly there, unlink the symlink itself (never follow it).
+	 * Anything lexically rejected or escaping is left for the resolver to refuse.
+	 */
+	private fun unlinkSymlinkAtTarget(
+		destDir: Path,
+		entryName: String,
+	) {
+		if (ContainedPathResolver.isLexicallyRejected(entryName)) return
+		val base = destDir.toAbsolutePath().normalize()
+		val candidate = base.resolve(entryName).normalize()
+		if (candidate == base || !candidate.startsWith(base)) return
+		if (Files.isSymbolicLink(candidate)) {
+			logger.info("Replacing existing symlink at {} during extraction", candidate)
+			Files.delete(candidate)
+		}
+	}
+
+	/**
+	 * createDirectories, but a symlink or regular file left by a partial
+	 * install in any component below [destDir] is replaced with a real
+	 * directory instead of being followed or aborting the install.
+	 */
+	private fun ensureRealDirectories(
+		destDir: Path,
+		dir: Path,
+	) {
+		val base = destDir.toAbsolutePath().normalize()
+		val target = dir.toAbsolutePath().normalize()
+		if (!target.startsWith(base)) {
+			Files.createDirectories(dir)
+			return
+		}
+		var current = base
+		for (part in base.relativize(target)) {
+			current = current.resolve(part)
+			when {
+				Files.isSymbolicLink(current) -> {
+					Files.delete(current)
+					Files.createDirectory(current)
+				}
+
+				Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS) -> Unit
+
+				Files.exists(current, LinkOption.NOFOLLOW_LINKS) -> {
+					Files.delete(current)
+					Files.createDirectory(current)
+				}
+
+				else -> Files.createDirectory(current)
+			}
+		}
+	}
+
+	/**
+	 * Deletes a tree without ever following symlinks inside it: a symlink is
+	 * unlinked itself, its target is untouched. Safe over installer dirs that
+	 * contain Play36 native links into nativeLibraryDir. No-op if absent.
+	 */
+	@WorkerThread
+	internal fun deleteTreeWithoutFollowingLinks(root: Path) {
+		if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) return
+		if (Files.isSymbolicLink(root) || !Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+			Files.delete(root)
+			return
+		}
+		Files.walkFileTree(
+			root,
+			object : SimpleFileVisitor<Path>() {
+				override fun visitFile(
+					file: Path,
+					attrs: BasicFileAttributes,
+				): FileVisitResult {
+					Files.delete(file)
+					return FileVisitResult.CONTINUE
+				}
+
+				override fun postVisitDirectory(
+					dir: Path,
+					exc: IOException?,
+				): FileVisitResult {
+					if (exc != null) throw exc
+					Files.delete(dir)
+					return FileVisitResult.CONTINUE
+				}
+			},
+		)
+	}
+
+	/**
+	 * Writes [input] to [destFile], replacing any pre-existing symlink at the
+	 * target instead of truncating through it (File.outputStream follows
+	 * links). Parent dirs are created as real directories.
+	 */
+	@WorkerThread
+	internal fun writeFileReplacingSymlink(
+		destFile: File,
+		input: InputStream,
+	) {
+		val path = destFile.toPath()
+		path.parent?.let { parent ->
+			if (Files.isSymbolicLink(parent)) Files.delete(parent)
+			Files.createDirectories(parent)
+		}
+		if (Files.isSymbolicLink(path)) Files.delete(path)
+		if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+			deleteTreeWithoutFollowingLinks(path)
+		}
+		Files
+			.newOutputStream(
+				path,
+				StandardOpenOption.WRITE,
+				StandardOpenOption.CREATE,
+				StandardOpenOption.TRUNCATE_EXISTING,
+				LinkOption.NOFOLLOW_LINKS,
+			).use { output -> input.copyTo(output) }
 	}
 
 	private fun getAvailableStorage(path: File): Long =

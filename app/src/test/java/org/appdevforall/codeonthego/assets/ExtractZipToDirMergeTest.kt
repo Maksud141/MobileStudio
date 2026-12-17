@@ -161,59 +161,53 @@ class ExtractZipToDirMergeTest {
 		}
 	}
 
-	// The installer's own policy branch: any pre-existing symlink at an entry's target refuses the
-	// extraction, and says so. A *dangling* link is the case the resolver refuses before the
-	// explicit isSymbolicLink check is reached, so asserting the message (not just the type) pins
-	// that it still surfaces as the symlink refusal, not as a zip-slip accusation.
+	// MobileStudio fix 6: a pre-existing symlink at an entry's own target is
+	// unlinked (never followed) and replaced by the extracted file, so a
+	// re-install over the installer's own partial output -- including Play36
+	// native links like SDK build-tools/aapt -- recovers instead of aborting.
+	// Dangling link first: the resolver alone would refuse it.
 	@Test
-	fun `rejects extraction over an existing symlink`() {
+	fun `replaces a dangling symlink at the entry target`() {
 		val dest = Files.createTempDirectory("mvn")
 		val outside = Files.createTempDirectory("outside")
 		try {
 			val outsideTarget = outside.resolve("payload")
 			Files.createSymbolicLink(dest.resolve("evil.jar"), outsideTarget)
 
-			val thrown =
-				assertThrows(IllegalStateException::class.java) {
-					AssetsInstallationHelper.extractZipToDir(zipOf("evil.jar" to "x"), dest)
-				}
-			assertTrue(
-				"expected the symlink refusal message, got: ${thrown.message}",
-				thrown.message!!.contains("Refusing to extract over an existing symlink"),
-			)
+			AssetsInstallationHelper.extractZipToDir(zipOf("evil.jar" to "x"), dest)
+
+			assertTrue(!Files.isSymbolicLink(dest.resolve("evil.jar")))
+			assertEquals("x", String(Files.readAllBytes(dest.resolve("evil.jar"))))
+			assertTrue("link target must not be created/written", !Files.exists(outsideTarget))
 		} finally {
 			dest.deleteRecursivelyWithoutFollowingLinks()
 			outside.deleteRecursivelyWithoutFollowingLinks()
 		}
 	}
 
-	// Same refusal for a live link whose target is inside destDir -- the resolver proves it
-	// contained, and the installer's explicit isSymbolicLink check refuses it anyway.
+	// Same for a live link whose target is inside destDir: the target file
+	// keeps its content, the link becomes a regular extracted file.
 	@Test
-	fun `rejects extraction over an existing symlink pointing inside destDir`() {
+	fun `replaces an existing symlink pointing inside destDir`() {
 		val dest = Files.createTempDirectory("mvn")
 		try {
 			Files.write(dest.resolve("real.jar"), "kept".toByteArray())
 			Files.createSymbolicLink(dest.resolve("evil.jar"), dest.resolve("real.jar"))
 
-			val thrown =
-				assertThrows(IllegalStateException::class.java) {
-					AssetsInstallationHelper.extractZipToDir(zipOf("evil.jar" to "x"), dest)
-				}
-			assertTrue(
-				"expected the symlink refusal message, got: ${thrown.message}",
-				thrown.message!!.contains("Refusing to extract over an existing symlink"),
-			)
+			AssetsInstallationHelper.extractZipToDir(zipOf("evil.jar" to "x"), dest)
+
+			assertTrue(!Files.isSymbolicLink(dest.resolve("evil.jar")))
+			assertEquals("x", String(Files.readAllBytes(dest.resolve("evil.jar"))))
 			assertEquals("kept", String(Files.readAllBytes(dest.resolve("real.jar"))))
 		} finally {
 			dest.deleteRecursivelyWithoutFollowingLinks()
 		}
 	}
 
-	// And for a live link pointing outside destDir -- refused by the resolver's real-path check,
-	// still reported as the symlink refusal it is, with nothing written through the link.
+	// And for a live link pointing outside destDir: replaced, with nothing
+	// written through the link.
 	@Test
-	fun `rejects extraction over an existing symlink pointing outside destDir`() {
+	fun `replaces an existing symlink pointing outside destDir`() {
 		val dest = Files.createTempDirectory("mvn")
 		val outside = Files.createTempDirectory("outside")
 		try {
@@ -221,14 +215,10 @@ class ExtractZipToDirMergeTest {
 			Files.write(outsideTarget, "original".toByteArray())
 			Files.createSymbolicLink(dest.resolve("evil.jar"), outsideTarget)
 
-			val thrown =
-				assertThrows(IllegalStateException::class.java) {
-					AssetsInstallationHelper.extractZipToDir(zipOf("evil.jar" to "x"), dest)
-				}
-			assertTrue(
-				"expected the symlink refusal message, got: ${thrown.message}",
-				thrown.message!!.contains("Refusing to extract over an existing symlink"),
-			)
+			AssetsInstallationHelper.extractZipToDir(zipOf("evil.jar" to "x"), dest)
+
+			assertTrue(!Files.isSymbolicLink(dest.resolve("evil.jar")))
+			assertEquals("x", String(Files.readAllBytes(dest.resolve("evil.jar"))))
 			assertEquals("original", String(Files.readAllBytes(outsideTarget)))
 		} finally {
 			dest.deleteRecursivelyWithoutFollowingLinks()
@@ -236,8 +226,38 @@ class ExtractZipToDirMergeTest {
 		}
 	}
 
+	// The exact fix-5 failure shape: native linker replaced aapt with a
+	// symlink, then setup re-ran and re-extracted the SDK over it. A second
+	// extraction over the first one's output (plus a re-created link) must
+	// succeed -- extraction is idempotent.
+	@Test
+	fun `second extraction over native-linked output succeeds`() {
+		val dest = Files.createTempDirectory("sdk")
+		val outside = Files.createTempDirectory("nativelib")
+		try {
+			val zip = { zipOf("build-tools/36.0.0/aapt" to "aapt-bytes", "platforms/android.jar" to "jar") }
+			AssetsInstallationHelper.extractZipToDir(zip(), dest)
+			// Simulate Play36NativeLinker + a partial file from an aborted run.
+			val lib = outside.resolve("libms_aapt.so")
+			Files.write(lib, "native".toByteArray())
+			Files.delete(dest.resolve("build-tools/36.0.0/aapt"))
+			Files.createSymbolicLink(dest.resolve("build-tools/36.0.0/aapt"), lib)
+			Files.write(dest.resolve("platforms/android.jar"), "partial".toByteArray())
+
+			AssetsInstallationHelper.extractZipToDir(zip(), dest)
+
+			assertTrue(!Files.isSymbolicLink(dest.resolve("build-tools/36.0.0/aapt")))
+			assertEquals("aapt-bytes", String(Files.readAllBytes(dest.resolve("build-tools/36.0.0/aapt"))))
+			assertEquals("jar", String(Files.readAllBytes(dest.resolve("platforms/android.jar"))))
+			assertEquals("native", String(Files.readAllBytes(lib)))
+		} finally {
+			dest.deleteRecursivelyWithoutFollowingLinks()
+			outside.deleteRecursivelyWithoutFollowingLinks()
+		}
+	}
+
 	// The third message: containment that cannot be *verified* (here a symlink loop, ELOOP) is
-	// neither an escape nor the symlink refusal -- it aborts naming the filesystem cause, so a
+	// neither an escape nor a replaced symlink -- it aborts naming the filesystem cause, so a
 	// failing install points at the disk, not at the archive.
 	@Test
 	fun `reports unverifiable containment distinctly`() {
